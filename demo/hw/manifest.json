@@ -1,0 +1,88 @@
+{
+ "private navigation": [
+  {
+   "src": "hw/a5e4ecb491.svg",
+   "w": 17.505,
+   "h": 4.49,
+   "below": 1.952
+  }
+ ],
+ "client": [
+  {
+   "src": "hw/d2a04d7130.svg",
+   "w": 6.968,
+   "h": 3.056,
+   "below": 0.672
+  }
+ ],
+ "server's view": [
+  {
+   "src": "hw/a89615a6dc.svg",
+   "w": 15.905,
+   "h": 2.949,
+   "below": 0.532
+  }
+ ],
+ "traffic updates": [
+  {
+   "src": "hw/248b569024.svg",
+   "w": 19.531,
+   "h": 4.548,
+   "below": 1.937
+  }
+ ],
+ "how it works": [
+  {
+   "src": "hw/b0fee7ae11.svg",
+   "w": 14.815,
+   "h": 3.184,
+   "below": 0.684
+  }
+ ],
+ "Partition.": [
+  {
+   "src": "hw/0b188f1a0c.svg",
+   "w": 12.365,
+   "h": 3.468,
+   "below": 0.748
+  }
+ ],
+ "Fetch privately.": [
+  {
+   "src": "hw/f1475afe13.svg",
+   "w": 17.992,
+   "h": 4.118,
+   "below": 1.423
+  }
+ ],
+ "Route locally.": [
+  {
+   "src": "hw/f46060c7e3.svg",
+   "w": 13.612,
+   "h": 3.751,
+   "below": 1.506
+  }
+ ],
+ "Update incrementally.": [
+  {
+   "src": "hw/2778b238bc.svg",
+   "w": 9.255,
+   "h": 4.222,
+   "below": 1.744
+  },
+  {
+   "src": "hw/35517c68cb.svg",
+   "w": 17.101,
+   "h": 3.798,
+   "below": 0.912
+  }
+ ],
+ "references": [
+  {
+   "src": "hw/f4c9a69f71.svg",
+   "w": 12.063,
+   "h": 3.799,
+   "below": 1.074
+  }
+ ]
+}
