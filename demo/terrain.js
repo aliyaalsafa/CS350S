@@ -1,23 +1,22 @@
-// Shaded relief from the Terrarium tiles data/prepare_map.py saved.
+// Worker: shades relief from the Terrarium tiles data/prepare_map.py saved and posts
+// back a PNG blob. Runs off the main thread so startup and panning stay smooth.
 // The look follows Route Sculptor (after ferryri.de): north-west hillshade, a soft-knee
 // ink density, and a 4×4 ordered dither on paper; water gets a slow two-tone ripple.
 
 const SIZE = 1024;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
 
-export async function loadTerrain(meta, graph) {
+onmessage = async ({ data: { meta, width } }) => postMessage(await shade(meta, width));
+
+async function shade(meta, width) {
   const { zoom, x0, y0, x1, y1, bounds: [south, west, north, east] } = meta;
-  const tiles = document.createElement('canvas');
-  tiles.width = (x1 - x0 + 1) * 256;
-  tiles.height = (y1 - y0 + 1) * 256;
+  const tiles = new OffscreenCanvas((x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256);
   const ctx = tiles.getContext('2d', { willReadFrequently: true });
   const jobs = [];
   for (let x = x0; x <= x1; x++)
-    for (let y = y0; y <= y1; y++) {
-      const image = new Image();
-      image.src = `../data/terrain/${zoom}-${x}-${y}.png`;
-      jobs.push(image.decode().then(() => ctx.drawImage(image, (x - x0) * 256, (y - y0) * 256)));
-    }
+    for (let y = y0; y <= y1; y++)
+      jobs.push(fetch(`../data/terrain/${zoom}-${x}-${y}.png`).then(r => r.blob()).then(createImageBitmap)
+        .then(image => ctx.drawImage(image, (x - x0) * 256, (y - y0) * 256)));
   await Promise.all(jobs);
   const rgb = ctx.getImageData(0, 0, tiles.width, tiles.height).data;
   const height = (px, py) => {
@@ -42,11 +41,10 @@ export async function loadTerrain(meta, graph) {
   }
 
   // Kept light so streets and labels stay readable on top of it.
-  const out = document.createElement('canvas');
-  out.width = out.height = SIZE;
+  const out = new OffscreenCanvas(SIZE, SIZE);
   const octx = out.getContext('2d');
   const image = octx.createImageData(SIZE, SIZE), px = image.data;
-  const cell = graph.width / SIZE;
+  const cell = width / SIZE;
   const at = (i, j) => elevation[Math.min(SIZE - 1, Math.max(0, j)) * SIZE + Math.min(SIZE - 1, Math.max(0, i))];
   for (let j = 0; j < SIZE; j++)
     for (let i = 0; i < SIZE; i++) {
@@ -66,6 +64,5 @@ export async function loadTerrain(meta, graph) {
       px[k + 3] = 255;
     }
   octx.putImageData(image, 0, 0);
-  const blob = await new Promise(resolve => out.toBlob(resolve));
-  return URL.createObjectURL(blob);
+  return out.convertToBlob();
 }

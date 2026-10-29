@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500&family=JetBrains+Mono:wght@400&display=swap');
 /* Type and paper borrowed from Route Sculptor; route in Stanford cardinal. */
 :root { --route: #8c1515; --warm: #c9a24a; --paper: #fafafa; --map-paper: #f1f2ec;
   --ink: #343b35; --quiet: #677062; --line: #d9dad5;
@@ -80,7 +79,10 @@ button:hover { border-color: var(--route); color: var(--route); }
 .how a, .refs a { color: var(--route); text-decoration: none; }
 .how sup { font: 10px var(--mono); margin-left: 1px; }
 .how .footnotes b, .traffic b { font-weight: 400; color: var(--ink); }
-.how .footnotes { margin: 12px 0 0; padding: 10px 0 0 18px; border-top: 1px solid #dde0d8; display: grid; gap: 4px;
+.notes { margin-top: 12px; border-top: 1px solid #dde0d8; padding-top: 8px; }
+.notes summary { font: 10.5px var(--mono); color: var(--quiet); cursor: pointer; }
+.notes summary:hover { color: var(--route); }
+.how .footnotes { margin: 6px 0 0; padding: 0 0 0 18px; display: grid; gap: 4px;
   font: 10.5px/1.55 var(--mono); color: var(--quiet); }
 .footnotes code { font: inherit; color: var(--ink); }
 .footnotes li:target, .refs li:target { background: color-mix(in srgb, var(--warm) 22%, transparent); }

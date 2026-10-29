@@ -2,7 +2,6 @@
 import { build, partition, dijkstra } from '../protocol/graph.js';
 import { Server, Client } from '../protocol/navigation.js';
 import { syntheticCity } from '../data/synthetic.js';
-import { loadTerrain } from './terrain.js';
 
 // data/*.json come from data/prepare_map.py (OSM around Stanford); without them the page
 // falls back to a small synthetic city.
@@ -58,10 +57,16 @@ svg.innerHTML = `<g id="relief"></g><g id="cells"></g>
   <g id="overlay"></g>`;
 $('place').textContent = data ? `· ${data.name} · ${graph.width / 1000} × ${graph.height / 1000} km` : '· synthetic city';
 
-// Relief takes a moment to shade, so it starts after the first paint and fades in under the streets.
-if (terrainMeta && data) requestAnimationFrame(() => setTimeout(async () => {
-  $('relief').innerHTML = `<image class="terrain" href="${await loadTerrain(terrainMeta, graph)}" width="${graph.width}" height="${graph.height}" preserveAspectRatio="none"/>`;
-}));
+// Relief is shaded in a worker (terrain.js) so the page stays responsive, then fades in
+// under the streets.
+if (terrainMeta && data) {
+  const worker = new Worker('terrain.js', { type: 'module' });
+  worker.onmessage = ({ data: blob }) => {
+    $('relief').innerHTML = `<image class="terrain" href="${URL.createObjectURL(blob)}" width="${graph.width}" height="${graph.height}" preserveAspectRatio="none"/>`;
+    worker.terminate();
+  };
+  worker.postMessage({ meta: terrainMeta, width: graph.width });
+}
 
 // Every landmark keeps its dot; a name is drawn only if it doesn't collide on screen
 // with one already placed, so zooming in reveals more of them.
@@ -106,7 +111,8 @@ function renderMap() {
     ${marker(state.o, 'origin')}${marker(state.d, 'destination')}`;
 
   const r = t?.route, o = state.oracle;
-  $('readout').textContent = state.mode === 'traffic' ? 'click where drivers are reporting a slowdown'
+  // A trip's numbers win over the reporting hint, so stretch stays visible as traffic changes.
+  $('readout').textContent = state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'
     : !state.o ? 'click the map to set an origin · scroll to zoom, drag to pan'
     : !state.d ? 'click again to set a destination'
     : !r ? `no route inside the ${state.K} fetched cells: the trip needs more than K`
@@ -194,7 +200,7 @@ svg.addEventListener('pointermove', event => {
 svg.addEventListener('pointerup', event => {
   const wasClick = press && !press.moved;
   press = null;
-  if (!wasClick) return;
+  if (!wasClick || !server) return;
   const point = toMap(event);
   if (state.mode === 'traffic') reportSlowdown(point);
   else if (!state.o || state.d) Object.assign(state, { o: point, d: null, trip: null, oracle: null });
@@ -239,5 +245,12 @@ $('clear').addEventListener('click', () => {
   render();
 });
 
+// Footnotes are collapsed; following a footnote mark opens them first.
+document.addEventListener('click', event => {
+  if (event.target.closest('a[href^="#fn-"]')) document.querySelector('.notes').open = true;
+});
+
+// Let the streets paint before building the server's database.
+await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
 repartition();
 render();
