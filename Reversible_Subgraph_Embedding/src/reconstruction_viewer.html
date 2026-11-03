@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconstruction Viewer</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+  --truth: #c9c9c2; --node: #9a9a92; --ok: #2563eb; --bad: #dc2626; --miss: #d97706;
+  --focus: #7c3aed; --lasso: #93c5fd; --sol: #2563eb; --true: #1d1d1b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --ink: #ececea; --muted: #9b9b95; --line: #33332f;
+    --truth: #45453f; --node: #77776f; --ok: #60a5fa; --bad: #f87171; --miss: #fbbf24;
+    --focus: #c4b5fd; --lasso: #1e40af; --sol: #60a5fa; --true: #ececea;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --ink: #ececea; --muted: #9b9b95; --line: #33332f;
+  --truth: #45453f; --node: #77776f; --ok: #60a5fa; --bad: #f87171; --miss: #fbbf24;
+  --focus: #c4b5fd; --lasso: #1e40af; --sol: #60a5fa; --true: #ececea;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 16px 20px 8px; }
+h1 { font-size: 18px; margin: 0 0 2px; }
+.sub { color: var(--muted); font-size: 13px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 20px; }
+button, select { font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+input[type=range] { flex: 1; min-width: 160px; accent-color: var(--ok); }
+label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 20px 12px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; min-width: 110px; }
+.stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }
+main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; padding: 0 20px 20px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 0 16px 16px; }
+  header, .controls, .stats { padding-left: 16px; padding-right: 16px; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+.card h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+.card h2 small { color: var(--muted); font-weight: 400; }
+svg { display: block; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
+.side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+table { border-collapse: collapse; width: 100%; }
+td, th { padding: 2px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; }
+.tablewrap { max-height: 220px; overflow: auto; }
+.bad { color: var(--bad); } .ok { color: var(--ok); }
+.note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+line.e { vector-effect: non-scaling-stroke; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Graph reconstruction</h1>
+  <div class="sub" id="meta"></div>
+</header>
+<div class="controls">
+  <button id="first" title="First step">⏮</button>
+  <button id="prev" title="Previous step (←)">◀</button>
+  <button id="play" title="Play / pause (space)">▶ Play</button>
+  <button id="next" title="Next step (→)">▶</button>
+  <button id="last" title="Last step">⏭</button>
+  <input type="range" id="slider" min="0" value="0">
+  <label>Speed <select id="speed"><option value="600">slow</option><option value="200" selected>normal</option><option value="40">fast</option></select></label>
+  <label><input type="checkbox" id="truth" checked> ground truth</label>
+  <button id="theme" title="Toggle theme">◐</button>
+</div>
+<div class="stats">
+  <div class="stat"><b id="sStep">–</b><span>step (center node)</span></div>
+  <div class="stat"><b id="sOk" class="ok">0</b><span>correct edges</span></div>
+  <div class="stat"><b id="sBad" class="bad">0</b><span>false edges</span></div>
+  <div class="stat"><b id="sMiss" style="color:var(--miss)">0</b><span>missed edges</span></div>
+  <div class="stat"><b id="sErr">0</b><span>error edges so far</span></div>
+</div>
+<main>
+  <div class="card">
+    <h2>Reconstructed graph <small>— edges accumulate as each center node's neighborhood is decoded; click a node to jump to its step · scroll to zoom, drag to pan, double-click to reset</small></h2>
+    <svg id="graph"></svg>
+    <div class="legend">
+      <span><i style="background:var(--truth)"></i>true edge (not yet recovered)</span>
+      <span><i style="background:var(--ok)"></i>recovered, correct</span>
+      <span><i style="background:var(--bad)"></i>recovered, false</span>
+      <span><i style="background:var(--miss)"></i>missed</span>
+      <span><i style="background:var(--focus)"></i>current subgraph</span>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h2>1 · Neighborhood subgraph <small id="subInfo"></small></h2>
+      <svg id="subg" viewBox="0 0 300 200"></svg>
+      <div class="legend">
+        <span><i style="background:var(--truth)"></i>true</span>
+        <span><i style="background:var(--ok)"></i>decoded correct</span>
+        <span><i style="background:var(--bad)"></i>decoded false</span>
+        <span><i style="background:var(--miss)"></i>not decoded</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>2 · Adjacency vector x vs. recovered x̂ <small id="vecInfo"></small></h2>
+      <svg id="bars" viewBox="0 0 420 180"></svg>
+      <div class="legend">
+        <span><i style="background:var(--true)"></i>true x</span>
+        <span><i style="background:var(--lasso)"></i>Lasso coef</span>
+        <span><i style="background:var(--sol)"></i>after least-squares refinement</span>
+      </div>
+      <div class="note">x<sub>v</sub> = log(1 + Σ<sub>i</sub> 2<sup>i</sup>·[v adjacent to i-th subgraph node]). The embedding is y = Emb·x (<span id="pdim"></span>-dim); Lasso solves for x from y.</div>
+    </div>
+    <div class="card">
+      <h2>3 · Decoding <small>— x̂<sub>v</sub> → round(e<sup>x̂</sup> − 1) → neighbor bits</small></h2>
+      <div class="tablewrap"><table class="mono" id="dec"></table></div>
+      <div class="note" id="decNote"></div>
+    </div>
+  </div>
+</main>
+<script>
+const DATA = /*__DATA__*/null;
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const key = (u, v) => u < v ? u + ',' + v : v + ',' + u;
+
+const S = DATA.steps, N = S.length;
+$('title').textContent = 'Graph reconstruction — ' + DATA.title;
+$('meta').textContent = `${DATA.n} nodes · ${DATA.edges.length} edges · embedding ${DATA.embedding} (p = ${DATA.p}) · alpha = ${DATA.alpha}, mu = ${DATA.mu}`;
+$('pdim').textContent = DATA.p;
+
+// Precompute when each edge first appears in the reconstruction.
+const trueSet = new Set(DATA.edges.map(([u, v]) => key(u, v)));
+const firstStep = new Map();
+S.forEach((s, t) => s.rec_edges.forEach(([u, v]) => { const k = key(u, v); if (!firstStep.has(k)) firstStep.set(k, t); }));
+const stepOf = new Map(S.map((s, t) => [s.center, t]));
+const allKeys = new Set([...trueSet, ...firstStep.keys()]);
+
+// Main graph.
+const svg = $('graph');
+svg.setAttribute('viewBox', `0 0 ${DATA.cols} ${DATA.rows}`);
+const gEdges = el('g', {}, svg), gNodes = el('g', {}, svg);
+const edgeEls = new Map();
+for (const k of allKeys) {
+  const [u, v] = k.split(',').map(Number), a = DATA.pos[u], b = DATA.pos[v];
+  edgeEls.set(k, el('line', { class: 'e', x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, gEdges));
+}
+const r = DATA.node_r || Math.min(0.035, 0.6 / Math.sqrt(DATA.n / (DATA.cols * DATA.rows)) / 10);
+const nodeEls = DATA.pos.map((p, i) => {
+  const c = el('circle', { cx: p[0], cy: p[1], r, fill: 'var(--node)', style: 'cursor:pointer' }, gNodes);
+  el('title', {}, c).textContent = 'node ' + i;
+  c.addEventListener('click', () => { if (stepOf.has(i)) go(stepOf.get(i)); });
+  return c;
+});
+
+// Wheel zoom and drag pan on the main graph.
+let vb = [0, 0, DATA.cols, DATA.rows];
+const setVB = () => svg.setAttribute('viewBox', vb.join(' '));
+const toGraph = e => { const b = svg.getBoundingClientRect();
+  return [vb[0] + (e.clientX - b.left) / b.width * vb[2], vb[1] + (e.clientY - b.top) / b.height * vb[3]]; };
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const [gx, gy] = toGraph(e), f = e.deltaY > 0 ? 1.2 : 1 / 1.2;
+  const w = Math.min(DATA.cols, vb[2] * f), h = w * DATA.rows / DATA.cols;
+  vb = [gx - (gx - vb[0]) * w / vb[2], gy - (gy - vb[1]) * h / vb[3], w, h]; setVB();
+}, { passive: false });
+let drag = null;
+svg.addEventListener('pointerdown', e => { if (e.target.tagName !== 'circle') drag = [e.clientX, e.clientY, vb[0], vb[1]]; });
+window.addEventListener('pointermove', e => { if (!drag) return; const b = svg.getBoundingClientRect();
+  vb[0] = drag[2] - (e.clientX - drag[0]) / b.width * vb[2]; vb[1] = drag[3] - (e.clientY - drag[1]) / b.height * vb[3]; setVB(); });
+window.addEventListener('pointerup', () => { drag = null; });
+svg.addEventListener('dblclick', () => { vb = [0, 0, DATA.cols, DATA.rows]; setVB(); });
+svg.style.touchAction = 'none';
+
+function drawGraph(t) {
+  const s = S[t], inSub = new Set(s.nodes), curRec = new Set(s.rec_edges.map(([u, v]) => key(u, v)));
+  const showTruth = $('truth').checked;
+  let ok = 0, bad = 0, miss = 0;
+  for (const [k, line] of edgeEls) {
+    const fs = firstStep.has(k) ? firstStep.get(k) : Infinity, isTrue = trueSet.has(k);
+    const [u, v] = k.split(',').map(Number);
+    let color = null, w = 1, dash = '';
+    if (fs <= t) {
+      if (isTrue) { ok++; color = 'var(--ok)'; } else { bad++; color = 'var(--bad)'; }
+      if (curRec.has(k)) w = 2.6;
+    } else if (isTrue && stepOf.get(u) <= t && stepOf.get(v) <= t) {
+      miss++; color = 'var(--miss)'; dash = '3 2'; w = 1.6;
+    } else if (isTrue && showTruth) { color = 'var(--truth)'; }
+    line.setAttribute('stroke', color || 'none');
+    line.setAttribute('stroke-width', w);
+    line.setAttribute('stroke-dasharray', dash);
+  }
+  nodeEls.forEach((c, i) => {
+    const sub = inSub.has(i), ctr = i === s.center;
+    c.setAttribute('fill', ctr ? 'var(--focus)' : sub ? 'var(--panel)' : 'var(--node)');
+    c.setAttribute('stroke', sub ? 'var(--focus)' : 'none');
+    c.setAttribute('stroke-width', sub ? r * 0.5 : 0);
+    c.setAttribute('r', ctr ? r * 1.7 : sub ? r * 1.25 : r);
+  });
+  $('sStep').textContent = `${t + 1} / ${N}  (${s.center})`;
+  $('sOk').textContent = ok; $('sBad').textContent = bad; $('sMiss').textContent = miss;
+  $('sErr').textContent = bad + miss;
+}
+
+function drawSub(s) {
+  const box = $('subg'); box.innerHTML = '';
+  const pts = s.nodes.map(i => DATA.pos[i]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sc = Math.min(260 / Math.max(x1 - x0, 1e-3), 160 / Math.max(y1 - y0, 1e-3));
+  const P = i => [150 + (DATA.pos[i][0] - (x0 + x1) / 2) * sc, 100 + (DATA.pos[i][1] - (y0 + y1) / 2) * sc];
+  const tr = new Set(s.true_edges.map(([u, v]) => key(u, v))), rc = new Set(s.rec_edges.map(([u, v]) => key(u, v)));
+  for (const k of new Set([...tr, ...rc])) {
+    const [u, v] = k.split(',').map(Number), a = P(u), b = P(v);
+    const color = tr.has(k) && rc.has(k) ? 'var(--ok)' : rc.has(k) ? 'var(--bad)' : 'var(--miss)';
+    el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: color, 'stroke-width': 2,
+      'stroke-dasharray': rc.has(k) ? '' : '4 3' }, box);
+  }
+  for (const i of s.nodes) {
+    const [x, y] = P(i), ctr = i === s.center;
+    el('circle', { cx: x, cy: y, r: ctr ? 11 : 9, fill: ctr ? 'var(--focus)' : 'var(--panel)', stroke: 'var(--focus)', 'stroke-width': 1.5 }, box);
+    const tx = el('text', { x, y: y + 3.5, 'text-anchor': 'middle', 'font-size': 9, fill: ctr ? 'var(--panel)' : 'var(--ink)' }, box);
+    tx.textContent = i;
+  }
+  const good = s.true_edges.length === s.rec_edges.length && s.rec_edges.every(([u, v]) => tr.has(key(u, v)));
+  $('subInfo').innerHTML = `— center ${s.center}, ${s.nodes.length} nodes, ${s.true_edges.length} edges · ` +
+    (s.fallback ? '<span class="bad">empty decode (fallback to true subgraph)</span>' :
+     good ? '<span class="ok">recovered exactly</span>' : '<span class="bad">recovery error</span>');
+}
+
+function drawBars(s) {
+  const box = $('bars'); box.innerHTML = '';
+  // Show the true support plus the largest spurious Lasso / refined entries.
+  const idx = new Set(Object.keys(s.x).map(Number));
+  const extra = [...new Set([...Object.keys(s.lasso), ...Object.keys(s.sol)].map(Number))].filter(i => !idx.has(i))
+    .sort((a, b) => Math.abs(s.lasso[b] || s.sol[b] || 0) - Math.abs(s.lasso[a] || s.sol[a] || 0));
+  const spurious = extra.length; extra.slice(0, Math.max(0, 36 - idx.size)).forEach(i => idx.add(i));
+  const ids = [...idx].sort((a, b) => a - b);
+  const vals = ids.flatMap(i => [s.x[i] || 0, s.lasso[i] || 0, s.sol[i] || 0]);
+  const vmax = Math.max(...vals, DATA.mu, 1e-6), vmin = Math.min(...vals, 0);
+  const L = 34, R = 412, T = 8, B = 150, H = B - T;
+  const Y = v => T + (vmax - v) / (vmax - vmin) * H;
+  const bw = (R - L) / Math.max(ids.length, 1);
+  [vmax, 0, vmin].filter((v, i, a) => a.indexOf(v) === i).forEach(v => {
+    el('line', { x1: L, x2: R, y1: Y(v), y2: Y(v), stroke: 'var(--line)' }, box);
+    const t = el('text', { x: L - 4, y: Y(v) + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--muted)' }, box);
+    t.textContent = v.toFixed(1);
+  });
+  el('line', { x1: L, x2: R, y1: Y(DATA.mu), y2: Y(DATA.mu), stroke: 'var(--muted)', 'stroke-dasharray': '2 2' }, box);
+  ids.forEach((i, j) => {
+    const x = L + j * bw, w = Math.max(bw / 3 - 0.6, 0.8);
+    [[s.x[i] || 0, 'var(--true)'], [s.lasso[i] || 0, 'var(--lasso)'], [s.sol[i] || 0, 'var(--sol)']].forEach(([v, c], k) => {
+      el('rect', { x: x + k * (bw / 3) + 0.3, y: Math.min(Y(v), Y(0)), width: w, height: Math.abs(Y(v) - Y(0)), fill: c }, box);
+    });
+    const t = el('text', { x: x + bw / 2, y: B + 10, 'text-anchor': 'end', 'font-size': 8,
+      fill: s.x[i] ? 'var(--ink)' : 'var(--bad)', transform: `rotate(-60 ${x + bw / 2} ${B + 10})` }, box);
+    t.textContent = i;
+  });
+  const err = Math.sqrt(ids.reduce((a, i) => a + ((s.sol[i] || 0) - (s.x[i] || 0)) ** 2, 0));
+  $('vecInfo').textContent = `— ${Object.keys(s.x).length}-sparse in ${DATA.n} dims · ${spurious} spurious entries (red labels) · ‖x̂ − x‖ ≈ ${err.toExponential(1)}`;
+}
+
+function drawDecode(s) {
+  const t = $('dec'), order = s.nodes.slice().sort((a, b) => a - b);
+  const pos = new Map(order.map((u, i) => [u, i]));
+  const rows = ['<tr><th>node v</th><th>x<sub>v</sub></th><th>x̂<sub>v</sub></th><th>int</th><th>bits (subgraph order)</th></tr>'];
+  const ids = [...new Set([...order, ...Object.keys(s.sol).map(Number)])].sort((a, b) => a - b);
+  for (const v of ids) {
+    const xv = s.x[v] || 0, sv = s.sol[v] || 0, iv = Math.round(Math.exp(sv) - 1);
+    const truthInt = Math.round(Math.exp(xv) - 1);
+    let bits = ''; for (let i = 0; i < order.length; i++) bits += Math.floor(iv / 2 ** i) % 2;
+    const cls = !pos.has(v) ? 'bad' : iv === truthInt ? 'ok' : 'bad';
+    rows.push(`<tr class="${cls}"><td>${v}${v === s.center ? ' ★' : ''}</td><td>${xv.toFixed(3)}</td><td>${sv.toFixed(3)}</td><td>${iv}</td><td style="text-align:left">${bits}</td></tr>`);
+  }
+  t.innerHTML = rows.join('');
+  $('decNote').textContent = `Bit i of row v is 1 when v is adjacent to the i-th smallest subgraph node (${order.join(', ')}). ` +
+    `Residual ‖Emb·x̂ − y‖ = ${s.residual.toExponential(2)}.`;
+}
+
+let cur = 0, timer = null;
+function go(t) {
+  cur = Math.max(0, Math.min(N - 1, t));
+  $('slider').value = cur;
+  drawGraph(cur); drawSub(S[cur]); drawBars(S[cur]); drawDecode(S[cur]);
+}
+function play() {
+  if (timer) { clearInterval(timer); timer = null; $('play').textContent = '▶ Play'; return; }
+  if (cur >= N - 1) go(0);
+  $('play').textContent = '⏸ Pause';
+  timer = setInterval(() => { if (cur >= N - 1) play(); else go(cur + 1); }, +$('speed').value);
+}
+$('slider').max = N - 1;
+$('slider').addEventListener('input', e => go(+e.target.value));
+$('first').onclick = () => go(0); $('last').onclick = () => go(N - 1);
+$('prev').onclick = () => go(cur - 1); $('next').onclick = () => go(cur + 1);
+$('play').onclick = play;
+$('speed').onchange = () => { if (timer) { play(); play(); } };
+$('truth').onchange = () => drawGraph(cur);
+$('theme').onclick = () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') go(cur + 1); else if (e.key === 'ArrowLeft') go(cur - 1);
+  else if (e.key === ' ') { e.preventDefault(); play(); }
+});
+go(0);
+</script>
+</body>
+</html>
