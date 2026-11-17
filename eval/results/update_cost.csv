@@ -1,0 +1,5 @@
+radiusM,edgesChanged,dirtyCells,cells,xorTrafficUpdateMs,simplepirTrafficPatchMs,simplepirPatchBroadcastBytes,baselineFullRebuildMs,baselineHintBytes
+100,7,2,1024,0.0021,0.1875,80,1909.0363,6529024
+300,52,4,1024,0.0019,0.2027,610,1359.8253,6529024
+1000,437,13,1024,0.0014,1.3489,5200,1365.8125,6529024
+3000,4127,80,1024,0.0022,13.2184,48030,1359.2127,6529024

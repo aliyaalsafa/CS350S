@@ -18,7 +18,7 @@ const state = { o: null, d: null, trip: null, oracle: null, K: 20, reveal: false
 function repartition() {
   part = partition(graph, CELLS, state.balanced);
   server = new Server(graph, part);
-  client = new Client(part);
+  client = new Client(part, server.publicParams());
   trip();
 }
 const $ = id => document.getElementById(id);
@@ -155,8 +155,8 @@ function reportSlowdown([x, y]) {
   }).map(e => e.id);
   if (!ids.length) return;
   const dirty = server.setWeights(ids, 6);
-  state.note = `Slowdown on ${ids.length} road segments: re-encoded records ${dirty.join(', ')} (${dirty.length} of ${part.cells.length}).`
-    + (state.d ? ' The client re-routed with a fresh K-record query, which looks like any other.' : '');
+  state.note = `Slowdown on ${ids.length} road segments: rewrote traffic records ${dirty.join(', ')} (${dirty.length} of ${part.cells.length}).`
+    + (state.d ? ' The client re-routed with a fresh K-record query (roads + traffic), which looks like any other.' : '');
   trip();
 }
 
@@ -240,7 +240,7 @@ $('clear').addEventListener('click', () => {
   const ids = graph.edges.filter(e => e.weight !== e.base).map(e => e.id);
   if (!ids.length) return;
   const dirty = server.setWeights(ids, 1);
-  state.note = `Traffic cleared: re-encoded ${dirty.length} of ${part.cells.length} records.`;
+  state.note = `Traffic cleared: rewrote ${dirty.length} of ${part.cells.length} records.`;
   trip();
   render();
 });

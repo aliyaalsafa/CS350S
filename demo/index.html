@@ -13,7 +13,8 @@
   <link rel="preload" href="../data/terrain.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="../protocol/graph.js">
   <link rel="modulepreload" href="../protocol/navigation.js">
-  <link rel="modulepreload" href="../protocol/pir.js">
+  <link rel="modulepreload" href="../protocol/simplepir.js">
+  <link rel="modulepreload" href="../protocol/xorpir.js">
   <script type="module" src="main.js"></script>
   <script type="module" src="handwriting.js"></script>
 </head>
@@ -58,7 +59,7 @@
         <div class="panel pad traffic">
           <div class="meter"><span>incremental</span><div><i id="bar-inc"></i></div><b id="num-inc">0</b></div>
           <div class="meter"><span>full rebuild</span><div><i id="bar-full" class="full"></i></div><b id="num-full">0</b></div>
-          <p class="quiet">Records re-encoded, summed over all updates. <b>Incremental</b> redoes only the records whose roads changed. <b>Full rebuild</b> redoes all of them on every update, which is what systems with static preprocessing would need <a href="#ref-2">[2, 3]</a>.</p>
+          <p class="quiet">Traffic records rewritten, summed over all updates. <b>Incremental</b> rewrites only the records whose roads changed; the roads database is never touched. <b>Full rebuild</b> redoes all of them on every update, which is what systems with static preprocessing would need <a href="#ref-2">[2, 3]</a>.</p>
           <p id="update-note"></p>
         </div>
         <h2 id="how" class="label" data-hw="">how it works</h2>
@@ -75,7 +76,7 @@
             <li id="fn-a">Every response is padded to the largest record. Balanced cells, split k-d style so each holds about the same number of intersections, shrink that padding about 3× compared with a uniform grid. The cost is that dense areas then need more cells per trip.</li>
             <li id="fn-b">K and the cell layout are public; only <i>which</i> K cells stays hidden. K can't grow with the trip's distance, because the server counts queries and would learn roughly how far you're going. Choosing among a few fixed sizes (say 8, 16, or 32) would leak only which size you used. Fetching a coarse highway-level overlay for long trips is another option.</li>
             <li id="fn-c"><b>Stretch</b> measures route quality: the private route's cost divided by the best route's cost, where cost is length with highways weighted 0.6× and jammed roads 6×. A stretch of 1.00× means the client found the best route; 1.14× means the route is 14% worse because the best one left the fetched cells. The client can't know the best route without the whole map, so the demo computes it on the server's side only to score the private route. A real deployment wouldn't.</li>
-            <li id="fn-d">PIR is mocked here. The server reads the record index directly but logs only what a real server would see; see <code>protocol/pir.js</code>.</li>
+            <li id="fn-d">PIR is real here and runs in your browser. Roads use SimplePIR (single server, LWE, one hint download); traffic uses two-server XOR PIR, which needs no preprocessing, so updates are free. See <code>protocol/simplepir.js</code> and <code>protocol/xorpir.js</code>.</li>
           </ol>
           </details>
         </div>
@@ -93,7 +94,7 @@
 
     <footer class="credits">
       <span>CS 350S · Aliya Alsafa, Agniv Sarkar, Balaji Balachandran</span>
-      <span>PIR is mocked in this demo (protocol/pir.js) · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+      <span>Real PIR: SimplePIR for roads, two-server PIR for traffic · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
     </footer>
   </div>
 </body>

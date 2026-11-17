@@ -1,0 +1,67 @@
+// End-to-end protocol tests on the synthetic city.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { build, partition, dijkstra } from '../protocol/graph.js';
+import { Server, Client } from '../protocol/navigation.js';
+import { Drive } from '../protocol/schedule.js';
+import { syntheticCity } from '../data/synthetic.js';
+
+const fresh = () => build(syntheticCity(20));
+const oracle = (graph, s, t) => dijkstra(graph.edges.map(e => ({ u: e.u, v: e.v, w: e.weight })), s, t);
+const O = [60, 80], D = [900, 870];
+
+for (const traffic of ['xor', 'simplepir'])
+  for (const roads of ['simplepir', 'xor'])
+    test(`fetching every cell gives the true shortest path (roads=${roads}, traffic=${traffic})`, () => {
+      const graph = fresh(), part = partition(graph, 16, true);
+      const server = new Server(graph, part, { roads, traffic }), client = new Client(part, server.publicParams());
+      let trip = client.trip(server, O, D, 16);
+      assert.ok(Math.abs(trip.route.cost / oracle(graph, trip.s, trip.t).cost - 1) < 1e-4);
+
+      // Jam the middle of the true route: the client must see it through the traffic DB.
+      const mid = trip.route.path.slice(5, 15), onRoute = new Set(mid);
+      const jam = graph.edges.filter(e => onRoute.has(e.u) && onRoute.has(e.v)).map(e => e.id);
+      server.setWeights(jam, 10);
+      trip = client.trip(server, O, D, 16);
+      assert.ok(Math.abs(trip.route.cost / oracle(graph, trip.s, trip.t).cost - 1) < 1e-4);
+    });
+
+test('a traffic update rewrites only dirty traffic records, never the roads DB', () => {
+  const graph = fresh(), part = partition(graph, 16, true), server = new Server(graph, part);
+  const roadsBefore = server.roads.db.D.slice();
+  const dirty = server.setWeights([0, 1, 2], 4);
+  assert.ok(dirty.length >= 1 && dirty.length <= 4);
+  assert.deepEqual(server.roads.db.D, roadsBefore);
+  assert.equal(server.cost.incremental, dirty.length);
+});
+
+test('every trip shows the server the same shape: K roads + K traffic queries of fixed size', () => {
+  const graph = fresh(), part = partition(graph, 16, true);
+  const server = new Server(graph, part, { traffic: 'simplepir' }), client = new Client(part, server.publicParams());
+  const shapes = [];
+  for (const [o, d] of [[O, D], [[100, 100], [140, 120]], [[950, 50], [50, 950]]]) {
+    server.log.length = 0;
+    client.trip(server, o, d, 6);
+    shapes.push(server.log.map(q => `${q.db}:${q.server}:${q.up}:${q.down}`).join('|'));
+  }
+  assert.equal(new Set(shapes).size, 1);
+});
+
+test('a drive sends exactly K traffic queries per tick, through reroutes, until arrival', () => {
+  const graph = fresh(), part = partition(graph, 16, true);
+  const server = new Server(graph, part), client = new Client(part, server.publicParams());
+  const drive = new Drive(client, server, graph, { K: 5, T: 10, speed: 10 });
+  const trip = drive.start(O, D, 16);
+  const along = trip.route.path;
+  const result = drive.run(500, i => {
+    if (i === 2) { // jam the road just ahead of the car
+      const ahead = new Set(drive.path.slice(1, 8));
+      server.setWeights(graph.edges.filter(e => ahead.has(e.u) && ahead.has(e.v)).map(e => e.id), 20);
+    }
+  });
+  assert.ok(result.arrived);
+  assert.ok(drive.log.length > 3);
+  assert.ok(drive.log.every(t => t.queries === 5));
+  assert.ok(drive.log.some(t => t.rerouted), 'expected the jam to trigger a reroute');
+  assert.notDeepEqual(along, drive.path);
+});
