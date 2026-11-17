@@ -1,6 +1,13 @@
 """Download OSM roads, landmarks, and terrain tiles around Stanford into data/.
 
 Standard library only:  python3 data/prepare_map.py [roads|places|terrain]   (default: all)
+
+A larger extract for the evaluation (roads only, fetched in tiles so Overpass doesn't time out;
+--overpass picks a mirror when the main server is busy):
+    python3 data/prepare_map.py roads --center 37.55,-122.15 --half-km 30 --out bayarea.json --name "bay area"
+or, when Overpass is overloaded, read a downloaded Geofabrik extract instead (needs pyosmium:
+pip install osmium; the extract is norcal-latest.osm.pbf from download.geofabrik.de):
+    python3 data/prepare_map.py roads --pbf norcal-latest.osm.pbf --center 37.55,-122.15 --half-km 30 --out bayarea.json --name "bay area"
 Map data © OpenStreetMap contributors, ODbL. Terrain: Mapzen Terrarium / USGS via AWS
 Open Data; the browser decodes and shades the tiles (demo/terrain.js).
 """
@@ -13,10 +20,30 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CENTER = (37.4275, -122.1697)  # Stanford Main Quad
-HALF_KM = 15
+def option(name, default):
+    if f"--{name}" in sys.argv:
+        i = sys.argv.index(f"--{name}")
+        value = sys.argv[i + 1]
+        del sys.argv[i:i + 2]
+        return value
+    return default
+
+
+CENTER = tuple(map(float, option("center", "37.4275,-122.1697").split(",")))  # default: Stanford Main Quad
+HALF_KM = float(option("half-km", 15))
+OUT = option("out", "graph.json")
+NAME = option("name", "stanford + palo alto")
+TILE_KM = 10  # Overpass handles a 10 km square of dense city comfortably
+PBF = option("pbf", None)
+OVERPASS = option("overpass", "https://overpass-api.de/api/interpreter")  # or a public mirror
 STEPS = sys.argv[1:] or ["roads", "places", "terrain"]
-TERRAIN_ZOOM = 12  # ~30 m per pixel here, about the same as the rendered relief
+# ~30 m per pixel at 12. The demo shades relief at 1024 px across the map, so a 60 km map
+# only needs zoom 11.
+TERRAIN_ZOOM = int(option("terrain-zoom", 12))
+# Landmarks and terrain metadata go next to the graph: places.json / terrain.json for the
+# default map, places_<name>.json / terrain_<name>.json for --out <name>.json.
+STEM = Path(OUT).stem
+SUFFIX = "" if OUT == "graph.json" else f"_{STEM}"
 # Map label → Nominatim search. Hospital and clinics are the proposal's motivating
 # example of a destination people would rather not reveal.
 PLACES = {
@@ -60,6 +87,50 @@ PLACES = {
     "portola valley": "Portola Valley",
     "los altos hills": "Los Altos Hills",
 }
+# The Bay Area map (--out bayarea.json): San Francisco down to San Jose. Hospitals are
+# again the sensitive destinations.
+BAYAREA_PLACES = {
+    "ferry building": "Ferry Building, San Francisco",
+    "fisherman's wharf": "Pier 39, San Francisco",
+    "coit tower": "Coit Tower",
+    "salesforce tower": "Salesforce Tower",
+    "oracle park": "Oracle Park",
+    "chase center": "Chase Center, San Francisco",
+    "golden gate park": "Golden Gate Park, San Francisco",
+    "ocean beach": "Ocean Beach, San Francisco",
+    "twin peaks": "Twin Peaks, San Francisco",
+    "mission dolores": "Mission Dolores",
+    "ucsf parnassus": "505 Parnassus Avenue, San Francisco",
+    "sf general hospital": "Zuckerberg San Francisco General Hospital",
+    "sfo": "San Francisco International Airport",
+    "daly city": "Serramonte Center, Daly City",
+    "pacifica": "Pacifica, California",
+    "half moon bay": "Half Moon Bay, California",
+    "downtown san mateo": "Central Park, San Mateo",
+    "downtown redwood city": "Courthouse Square, Redwood City",
+    "stanford": "Main Quad, Stanford",
+    "stanford hospital": "Stanford Hospital, 500 Pasteur Drive",
+    "downtown palo alto": "Lytton Plaza",
+    "meta hq": "1 Hacker Way, Menlo Park",
+    "googleplex": "Googleplex",
+    "nasa ames": "Ames Research Center",
+    "apple park": "Apple Park",
+    "levi's stadium": "Levi's Stadium",
+    "sjc airport": "San Jose Mineta International Airport",
+    "downtown san jose": "Plaza de Cesar Chavez, San Jose",
+    "santa clara valley medical": "Santa Clara Valley Medical Center",
+    "fremont": "Fremont Central Park, Fremont",
+    "hayward": "Hayward City Hall",
+    "oakland airport": "Oakland International Airport",
+    "oakland coliseum": "Oakland Coliseum",
+    "lake merritt": "Lake Merritt, Oakland",
+    "jack london square": "Jack London Square",
+    "highland hospital": "Highland Hospital, Oakland",
+    "alameda": "Alameda City Hall",
+    "san leandro": "San Leandro City Hall",
+    "crystal springs": "Upper Crystal Springs Reservoir",
+}
+PLACE_SETS = {"bayarea": BAYAREA_PLACES}
 HEADERS = {"User-Agent": "cs350s-private-navigation-demo"}
 ROADS = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street"
 ARTERIAL = ("motorway", "trunk", "primary")
@@ -76,18 +147,72 @@ def xy(lat, lon):
     return round((lon - west) * m_lon, 1), round((north - lat) * m_lat, 1)
 
 
-def roads():
+def overpass(s, w, n, e):
     query = f"""[out:json][timeout:180];
-    way["highway"~"^({ROADS})(_link)?$"]["area"!="yes"]({south},{west},{north},{east});
+    way["highway"~"^({ROADS})(_link)?$"]["area"!="yes"]({s},{w},{n},{e});
     (._;>;);
     out;"""
     request = urllib.request.Request(
-        "https://overpass-api.de/api/interpreter",
+        OVERPASS,
         data=urllib.parse.urlencode({"data": query}).encode(),
         headers=HEADERS)
-    print(f"querying Overpass for a {2 * HALF_KM:.0f} km square around Stanford…")
-    elements = json.load(urllib.request.urlopen(request, timeout=300))["elements"]
+    for attempt in range(4):
+        try:
+            return json.load(urllib.request.urlopen(request, timeout=300))["elements"]
+        except Exception as error:  # Overpass rate-limits and times out under load; back off
+            print(f"  retrying tile after {error}")
+            time.sleep(30 * (attempt + 1))
+    raise RuntimeError("Overpass kept failing")
 
+
+def from_pbf(path):
+    """The same elements Overpass would return, read from a local .osm.pbf extract."""
+    import re
+    import osmium
+    wanted = re.compile(f"^({ROADS})(_link)?$")
+    elements, coords = [], {}
+
+    class Roads(osmium.SimpleHandler):
+        def way(self, w):
+            if not wanted.match(w.tags.get("highway", "")) or w.tags.get("area") == "yes":
+                return
+            points = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
+            if any(south <= lat <= north and west <= lon <= east for _, lat, lon in points):
+                # Like Overpass: keep whole ways that touch the box.
+                refs = [ref for ref, _, _ in points]
+                coords.update((ref, (lat, lon)) for ref, lat, lon in points)
+                elements.append({"type": "way", "id": w.id, "nodes": refs,
+                                 "tags": {"highway": w.tags["highway"]}})
+
+    print(f"reading {path}…")
+    Roads().apply_file(path, locations=True)
+    used = {n for way in elements for n in way["nodes"]}
+    elements += [{"type": "node", "id": n, "lat": coords[n][0], "lon": coords[n][1]} for n in used]
+    return elements
+
+
+def roads():
+    if PBF:
+        return build(from_pbf(PBF))
+    tiles = max(1, math.ceil(2 * HALF_KM / TILE_KM))
+    print(f"querying Overpass for a {2 * HALF_KM:.0f} km square in {tiles * tiles} tile(s)…")
+    seen, elements = set(), []
+    for i in range(tiles):
+        for j in range(tiles):
+            s, n = south + (north - south) * i / tiles, south + (north - south) * (i + 1) / tiles
+            w, e = west + (east - west) * j / tiles, west + (east - west) * (j + 1) / tiles
+            for el in overpass(s, w, n, e):
+                key = (el["type"], el["id"])  # ways that cross tile edges come back twice
+                if key not in seen:
+                    seen.add(key)
+                    elements.append(el)
+            if tiles > 1:
+                print(f"  tile {i * tiles + j + 1}/{tiles * tiles}: {len(elements):,} elements so far")
+                time.sleep(2)
+    build(elements)
+
+
+def build(elements):
     coords = {e["id"]: (e["lat"], e["lon"]) for e in elements if e["type"] == "node"}
     ways = [e for e in elements if e["type"] == "way"]
 
@@ -125,27 +250,34 @@ def roads():
                 anchor = n
 
     side = round(2 * HALF_KM * 1000)
-    out = DATA / "graph.json"
+    out = DATA / OUT
     out.write_text(json.dumps({
-        "name": "stanford + palo alto", "width": side, "height": side, "cells": 256,
+        "name": NAME, "width": side, "height": side, "cells": 256,
         "nodes": nodes, "edges": sorted(edges)}, separators=(",", ":")))
     print(f"{len(nodes):,} nodes, {len(edges):,} edges → {out} ({out.stat().st_size / 1e6:.1f} MB)")
 
 
 def places():
     found = []
-    for label, search in PLACES.items():
+    for label, search in PLACE_SETS.get(STEM, PLACES).items():
         params = urllib.parse.urlencode({"q": search, "format": "json", "limit": 1, "bounded": 1,
                                          "viewbox": f"{west},{north},{east},{south}"})
         request = urllib.request.Request(f"https://nominatim.openstreetmap.org/search?{params}", headers=HEADERS)
-        hits = json.load(urllib.request.urlopen(request, timeout=30))
+        hits = None
+        for attempt in range(3):  # Nominatim times out now and then; retry, then skip the place
+            try:
+                hits = json.load(urllib.request.urlopen(request, timeout=30))
+                break
+            except Exception as error:
+                print(f"  retrying {label} after {error}")
+                time.sleep(5 * (attempt + 1))
         time.sleep(1.1)  # Nominatim's usage policy: at most one request per second.
         if not hits:
             print(f"  not found: {label} ({search})")
             continue
         print(f"  {label:<26} {hits[0]['display_name'][:70]}")
         found.append([label, *xy(float(hits[0]["lat"]), float(hits[0]["lon"]))])
-    (DATA / "places.json").write_text(json.dumps(found))
+    (DATA / f"places{SUFFIX}.json").write_text(json.dumps(found))
 
 
 def terrain():
@@ -163,7 +295,7 @@ def terrain():
             if not path.exists():
                 url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{TERRAIN_ZOOM}/{x}/{y}.png"
                 path.write_bytes(urllib.request.urlopen(url, timeout=60).read())
-    (DATA / "terrain.json").write_text(json.dumps({
+    (DATA / f"terrain{SUFFIX}.json").write_text(json.dumps({
         "zoom": TERRAIN_ZOOM, "x0": x0, "y0": y0, "x1": x1, "y1": y1,
         "bounds": [south, west, north, east]}))
     print(f"{(x1 - x0 + 1) * (y1 - y0 + 1)} terrain tiles → {folder}")

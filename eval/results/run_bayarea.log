@@ -1,0 +1,12 @@
+79 of 80 trips feasible
+grid N=16: record 508626 B (padding 2.22×), K90=2, trip 0 KiB up / 4139 KiB down, hint 2083.3 MB
+grid N=64: record 147088 B (padding 2.54×), K90=2, trip 1 KiB up / 1222 KiB down, hint 602.5 MB
+grid N=256: record 52981 B (padding 3.58×), K90=5, trip 5 KiB up / 1104 KiB down, hint 217.0 MB
+grid N=1024: record 18674 B (padding 4.83×), K90=12, trip 51 KiB up / 938 KiB down, hint 76.5 MB
+grid N=4096: record 6870 B (padding 6.57×), K90=41, trip 697 KiB up / 1172 KiB down, hint 28.1 MB
+balanced N=16: record 240275 B (padding 1.05×), K90=2, trip 0 KiB up / 1977 KiB down, hint 984.2 MB
+balanced N=64: record 62073 B (padding 1.06×), K90=2, trip 1 KiB up / 535 KiB down, hint 254.3 MB
+balanced N=256: record 16710 B (padding 1.11×), K90=8, trip 9 KiB up / 574 KiB down, hint 68.4 MB
+balanced N=1024: record 4815 B (padding 1.19×), K90=12, trip 51 KiB up / 266 KiB down, hint 19.7 MB
+balanced N=4096: record 1498 B (padding 1.30×), K90=62, trip 1054 KiB up / 408 KiB down, hint 6.1 MB
+wrote eval/results/cell_tradeoff_bayarea.csv (10 rows)

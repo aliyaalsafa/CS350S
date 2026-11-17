@@ -1,0 +1,46 @@
+N=256 R=512: hint 191 ms, answer 0.2 ms (SimplePIR) vs 0.1 ms (XOR)
+N=1024 R=512: hint 548 ms, answer 0.5 ms (SimplePIR) vs 0.1 ms (XOR)
+N=4096 R=512: hint 2177 ms, answer 2.1 ms (SimplePIR) vs 0.4 ms (XOR)
+N=16384 R=512: hint 8844 ms, answer 8.2 ms (SimplePIR) vs 1.7 ms (XOR)
+N=1024 R=128: hint 140 ms, answer 0.1 ms (SimplePIR) vs 0.0 ms (XOR)
+N=1024 R=2048: hint 4720 ms, answer 2.8 ms (SimplePIR) vs 0.5 ms (XOR)
+N=4096 R=128: hint 965 ms, answer 0.8 ms (SimplePIR) vs 0.2 ms (XOR)
+N=16384 R=128: hint 3700 ms, answer 3.3 ms (SimplePIR) vs 0.7 ms (XOR)
+wrote eval/results/pir_scaling.csv (24 rows)
+wrote eval/results/pir_updates.csv (23 rows)
+cells=64 K=2: route found 15%, median stretch 1.000
+cells=64 K=4: route found 43%, median stretch 1.000
+cells=64 K=6: route found 67%, median stretch 1.000
+cells=64 K=8: route found 85%, median stretch 1.000
+cells=64 K=12: route found 97%, median stretch 1.000
+cells=64 K=16: route found 98%, median stretch 1.000
+cells=256 K=4: route found 12%, median stretch 1.000
+cells=256 K=8: route found 35%, median stretch 1.000
+cells=256 K=12: route found 55%, median stretch 1.000
+cells=256 K=16: route found 69%, median stretch 1.000
+cells=256 K=20: route found 83%, median stretch 1.000
+cells=256 K=30: route found 93%, median stretch 1.000
+cells=256 K=40: route found 95%, median stretch 1.000
+cells=1024 K=8: route found 8%, median stretch 1.024
+cells=1024 K=16: route found 20%, median stretch 1.000
+cells=1024 K=24: route found 35%, median stretch 1.000
+cells=1024 K=32: route found 46%, median stretch 1.000
+cells=1024 K=48: route found 68%, median stretch 1.000
+cells=1024 K=64: route found 80%, median stretch 1.000
+cells=1024 K=96: route found 90%, median stretch 1.000
+wrote eval/results/route_quality.csv (20 rows)
+cells=256 K=20 roads=simplepir traffic=xor: trip 260 ms, 21 KiB up, 388 KiB down, hint 19.6 MB
+cells=256 K=20 roads=simplepir traffic=simplepir: trip 243 ms, 40 KiB up, 401 KiB down, hint 21.0 MB
+cells=256 K=20 roads=xor traffic=xor: trip 59 ms, 3 KiB up, 201 KiB down, hint 0.0 MB
+cells=1024 K=48 roads=simplepir traffic=xor: trip 348 ms, 204 KiB up, 289 KiB down, hint 6.1 MB
+cells=1024 K=48 roads=simplepir traffic=simplepir: trip 441 ms, 384 KiB up, 299 KiB down, hint 6.5 MB
+cells=1024 K=48 roads=xor traffic=xor: trip 148 ms, 24 KiB up, 149 KiB down, hint 0.0 MB
+wrote eval/results/trip_cost.csv (6 rows)
+baseline combined DB: 1024 × 1594 B, hint 1917 ms
+radius 100 m: 2 dirty cells; patch 0.19 ms vs rebuild 1909 ms
+radius 300 m: 4 dirty cells; patch 0.20 ms vs rebuild 1360 ms
+radius 1000 m: 13 dirty cells; patch 1.35 ms vs rebuild 1366 ms
+radius 3000 m: 80 dirty cells; patch 13.22 ms vs rebuild 1359 ms
+wrote eval/results/update_cost.csv (4 rows)
+wrote eval/results/drives.csv (60 rows)
+60 drives: live/oracle median 1.020 (mean 1.168), stale/oracle median 1.600 (mean 1.582); constant query count on every tick: true

@@ -29,6 +29,9 @@ export function partition(graph, count, balanced) {
     let cut = axis ? (y0 + y1) / 2 : (x0 + x1) / 2;
     const c = coord[axis];
     if (balanced && ids.length) cut = c[ids.sort((a, b) => c[a] - c[b])[ids.length >> 1]];
+    // Roads that cross the map edge are kept whole, so a few nodes lie outside it; keep the
+    // cut inside this rectangle so every cell stays a valid rectangle.
+    cut = axis ? Math.min(Math.max(cut, y0), y1) : Math.min(Math.max(cut, x0), x1);
     const low = ids.filter(id => c[id] < cut), high = ids.filter(id => c[id] >= cut);
     split(axis ? [x0, y0, x1, cut] : [x0, y0, cut, y1], low, depth - 1);
     split(axis ? [x0, cut, x1, y1] : [cut, y0, x1, y1], high, depth - 1);
