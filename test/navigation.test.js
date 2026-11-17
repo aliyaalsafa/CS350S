@@ -78,3 +78,13 @@ test('every policy fetches exactly K distinct cells; backbone routes where a sho
   assert.equal(client.trip(server, O, D, 4, { policy: 'corridor' }).route, null);
   assert.ok(client.trip(server, O, D, 4, { policy: 'backbone' }).route);
 });
+
+test('balanced cells stay valid rectangles when some nodes lie outside the map', () => {
+  // OSM extracts keep whole roads that cross the edge, so a few nodes sit outside it.
+  const graph = fresh();
+  for (let i = 0; i < 40; i++) graph.nodes[i] = [graph.width + 500 + i, graph.nodes[i][1]];
+  for (const count of [16, 64, 256]) {
+    const part = partition(graph, count, true);
+    for (const { rect: [x0, y0, x1, y1] } of part.cells) assert.ok(x1 >= x0 && y1 >= y0 && x0 >= 0 && x1 <= graph.width);
+  }
+});

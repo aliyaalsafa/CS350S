@@ -29,7 +29,9 @@ a { color: var(--quiet); text-decoration: none; }
 .eyebrow { border-bottom: 1px solid #dde0d8; }
 .bottom { border-top: 1px solid #dde0d8; min-height: 18px; }
 .eyebrow input { vertical-align: middle; width: 120px; accent-color: var(--route); }
-#map { display: block; width: 100%; height: auto; background: var(--map-paper); cursor: crosshair; touch-action: none; user-select: none; }
+.map-wrap { position: relative; background: var(--map-paper); }
+#streets { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#map { position: relative; display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; user-select: none; }
 #map.is-traffic { cursor: cell; }
 .bottom .buttons { margin: 0; gap: 4px; flex-shrink: 0; }
 .bottom button { padding: 4px 10px; }
@@ -38,10 +40,8 @@ button.is-on { border-color: var(--warm); color: var(--ink); background: color-m
 .cell { fill: transparent; stroke: #b9c0b3; stroke-width: .6; vector-effect: non-scaling-stroke; stroke-dasharray: 4 5; }
 .cell.is-fetched { fill: var(--route); fill-opacity: .13; }
 .cell-label { font-family: var(--mono); fill: #9aa394; pointer-events: none; }
-.streets, .arterials, .jam, .oracle, .ride { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+.jam, .oracle, .ride { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
   vector-effect: non-scaling-stroke; }
-.streets { stroke: #66705f; stroke-width: .8; opacity: .55; }
-.arterials { stroke: #6a756d; stroke-width: 1.6; opacity: .6; }
 .jam { stroke: var(--warm); stroke-width: 2.4; }
 .oracle { stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .55; }
 .ride { stroke: var(--route); stroke-width: 3.2; }
@@ -60,9 +60,7 @@ button.is-on { border-color: var(--warm); color: var(--ink); background: color-m
 #queries { display: grid; gap: 3px; margin-bottom: 10px; }
 .query { display: flex; align-items: center; gap: 8px; font: 10px var(--mono); color: var(--quiet); }
 .query span { width: 24px; flex-shrink: 0; }
-.noise { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 10px; }
-.noise i { background: hsl(90 6% calc(55% + var(--v) * .16%)); }
-.noise i.secret { background: var(--route); }
+.noise { flex: 1; min-width: 0; width: 100%; height: 10px; image-rendering: pixelated; }
 
 button { border: 1px solid #c8cfc2; background: transparent; color: var(--quiet); font: 11px var(--mono); padding: 8px 12px; cursor: pointer; }
 button:hover { border-color: var(--route); color: var(--route); }
@@ -86,8 +84,6 @@ button:hover { border-color: var(--route); color: var(--route); }
   font: 10.5px/1.55 var(--mono); color: var(--quiet); }
 .footnotes code { font: inherit; color: var(--ink); }
 .footnotes li:target, .refs li:target { background: color-mix(in srgb, var(--warm) 22%, transparent); }
-.terrain { image-rendering: pixelated; animation: fade-in .4s ease-out; }
-@keyframes fade-in { from { opacity: 0; } }
 .refs { margin: 0; padding: 12px 12px 12px 32px; display: grid; gap: 4px; font-size: 14px; line-height: 1.35; }
 .refs a { text-decoration: none; }
 .places circle { fill: var(--ink); }
@@ -105,3 +101,18 @@ button:hover { border-color: var(--route); color: var(--route); }
 @media (max-width: 820px) {
   .layout { grid-template-columns: 1fr; }
 }
+/* Phones: 16px gutters, and let the header and the map toolbar wrap instead of overflowing. */
+@media (max-width: 560px) {
+  .page { padding: 16px 16px 24px; }
+  .site-header { flex-wrap: wrap; gap: 8px; }
+  nav { flex-wrap: wrap; gap: 6px 16px; }
+  .eyebrow, .bottom { flex-wrap: wrap; }
+  .eyebrow .buttons, .bottom .buttons { flex-wrap: wrap; }
+}
+
+/* Map switch in the header and the from / to landmark search. */
+.maps { display: inline-flex; gap: 10px; margin-right: 18px; }
+.maps a.is-on { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.search { gap: 12px; flex-wrap: wrap; font: 11px var(--mono); color: var(--quiet); }
+.search label { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; }
+.search input { flex: 1; min-width: 0; font: 12px var(--mono); padding: 3px 6px; border: 1px solid #c9cdc2; border-radius: 3px; background: #fbfbf8; color: var(--ink); }

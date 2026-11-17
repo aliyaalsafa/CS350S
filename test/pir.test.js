@@ -67,3 +67,13 @@ test('each XOR PIR server alone sees a uniform vector', () => {
   }
   assert.ok(Math.abs(ones / total - 0.5) < 0.1);
 });
+
+test('SimplePIR hint built later in row blocks (as the demo\'s workers do) equals setup\'s', () => {
+  const records = Array.from({ length: 40 }, () => randomBytes(37));
+  const full = spir.setup(records), deferred = spir.setup(records, { hint: false });
+  assert.equal(deferred.hint, null);
+  const { D, rows, cols, n, A } = deferred, H = new Uint32Array(rows * n);
+  for (const [r0, r1] of [[0, 10], [10, 11], [11, rows]])
+    H.set(spir.computeHint({ D: D.slice(r0 * cols, r1 * cols), rows: r1 - r0, cols, n, A }), r0 * n);
+  assert.deepEqual(H, full.hint);
+});

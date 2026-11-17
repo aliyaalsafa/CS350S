@@ -7,6 +7,8 @@ python3 -m http.server 8000     # from the repo root, then open http://localhost
 node --test test/               # PIR and protocol tests (Node 20+)
 ```
 
+The demo opens on the Bay Area (San Francisco to San Jose, 60 × 60 km, 242k road segments, 1024 cells); `?map=stanford` or the header link switches to the original 30 km Stanford / Palo Alto map. Pick a landmark in the from / to boxes or click the map. The SimplePIR hint (5 billion multiply-adds for the Bay Area) is computed in parallel Web Workers when the page opens: 1–2 s on an M-series MacBook (longer when the tab is in the background). If the browser keeps an old copy of the scripts after an edit, hard-reload or serve with caching off.
+
 ## Evaluation
 
 The security argument, accepted leakage, and how our incremental hint patching relates to incremental PIR are in [`docs/design-notes.md`](docs/design-notes.md).
@@ -38,12 +40,12 @@ cd Reversible_Subgraph_Embedding/src
 | `protocol/` | **Security.** `simplepir.js`: single-server LWE PIR with incremental hint patches. `xorpir.js`: two-server XOR PIR. `codec.js`: binary record formats. `navigation.js`: the Roads DB (static geometry, SimplePIR by default) and Traffic DB (one byte per road, two-server PIR by default), and the client's K-cell trip. `schedule.js`: the fixed traffic-query schedule while driving. `graph.js`: partitioning and Dijkstra. | All privacy decisions live here. No DOM, no drawing. |
 | `eval/` | **Evaluation.** Benchmarks and simulations; CSVs and figures in `eval/results/`. | Measures through the protocol; the true graph is used only as ground truth. |
 | `test/` | `node --test test/`: PIR correctness, hint patch = rebuild, constant server view per trip and per tick. | |
-| `data/` | **Map data.** `prepare_map.py` (standard library only) downloads OSM roads, landmarks, and terrain tiles around Stanford. Outputs: `graph.json`, `places.json`, `terrain.json`, `terrain/`. `synthetic.js` is the fallback city. | Plain data in, plain data out. |
-| `demo/` | **UI.** `index.html`, `style.css`, `main.js` (map, input, readouts), `terrain.js` (relief shading, elevation profile), `handwriting.js` with `handwrite.py` and `hw/` (optional handwritten headings). | Reads `Server.log` for "the server's view" and never reaches around the protocol. |
+| `data/` | **Map data.** `prepare_map.py` downloads OSM roads (Overpass, or a local Geofabrik `.osm.pbf` with `--pbf`), landmarks, and terrain tiles. Stanford: `graph.json`, `places.json`, `terrain.json`. Bay Area: `bayarea.json`, `places_bayarea.json`, `terrain_bayarea.json`. Tiles for both in `terrain/`. `synthetic.js` is the fallback city. | Plain data in, plain data out. |
+| `demo/` | **UI.** `index.html`, `style.css`, `main.js` (map, input, readouts; streets and relief on a canvas, culled by a bucket grid), `hint-worker.js` (computes rows of the SimplePIR hint in parallel), `terrain.js` (relief shading), `handwriting.js` with `handwrite.py` and `hw/` (optional handwritten headings). | Reads `Server.log` for "the server's view" and never reaches around the protocol. |
 
 ## Contracts
 
-- **`data/graph.json`:** `{ name, width, height, cells, nodes: [[x, y], ...], edges: [[u, v, arterial], ...] }`. Coordinates are planar meters with y pointing south; `cells` is the number of PIR records (a power of 4). Roads are treated as two-way. To rebuild, run `python3 data/prepare_map.py [roads|places|terrain]`.
+- **`data/graph.json`:** `{ name, width, height, cells, nodes: [[x, y], ...], edges: [[u, v, arterial], ...] }`. Coordinates are planar meters with y pointing south; `cells` is the number of PIR records (a power of 4). Roads are treated as two-way. To rebuild, run `python3 data/prepare_map.py [roads|places|terrain]`; the Bay Area files come from `python3 data/prepare_map.py roads --pbf norcal-latest.osm.pbf --center 37.55,-122.15 --half-km 30 --out bayarea.json --name "bay area"` (needs pyosmium), then `places terrain` with the same `--center/--half-km/--out` and `--terrain-zoom 11`.
 - **PIR modules:** `setup(records)`, `query(...)` → `{ view(s), secret }`, `answer(db, view)`, `decode(...)`, `update(db, changes)`. The server may see only the view. SimplePIR's `update` returns the hint patch that is broadcast to every client (`applyPatch`).
 - **Records (`protocol/codec.js`):** roads record = nodes (u32 id, f32 x, f32 y) + edges (u16, u16, flags); traffic record = one slowdown byte per edge in the same order. Each database pads to its largest record.
 - **Parameters:** SimplePIR uses n = 1024, q = 2^32, σ = 6.4, p = 256 (SimplePIR's parameter set; one byte per entry). The public matrix A is expanded from a seed with xoshiro128** here; a deployment would use AES-CTR.

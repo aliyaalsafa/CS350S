@@ -37,7 +37,13 @@ TILE_KM = 10  # Overpass handles a 10 km square of dense city comfortably
 PBF = option("pbf", None)
 OVERPASS = option("overpass", "https://overpass-api.de/api/interpreter")  # or a public mirror
 STEPS = sys.argv[1:] or ["roads", "places", "terrain"]
-TERRAIN_ZOOM = 12  # ~30 m per pixel here, about the same as the rendered relief
+# ~30 m per pixel at 12. The demo shades relief at 1024 px across the map, so a 60 km map
+# only needs zoom 11.
+TERRAIN_ZOOM = int(option("terrain-zoom", 12))
+# Landmarks and terrain metadata go next to the graph: places.json / terrain.json for the
+# default map, places_<name>.json / terrain_<name>.json for --out <name>.json.
+STEM = Path(OUT).stem
+SUFFIX = "" if OUT == "graph.json" else f"_{STEM}"
 # Map label → Nominatim search. Hospital and clinics are the proposal's motivating
 # example of a destination people would rather not reveal.
 PLACES = {
@@ -81,6 +87,50 @@ PLACES = {
     "portola valley": "Portola Valley",
     "los altos hills": "Los Altos Hills",
 }
+# The Bay Area map (--out bayarea.json): San Francisco down to San Jose. Hospitals are
+# again the sensitive destinations.
+BAYAREA_PLACES = {
+    "ferry building": "Ferry Building, San Francisco",
+    "fisherman's wharf": "Pier 39, San Francisco",
+    "coit tower": "Coit Tower",
+    "salesforce tower": "Salesforce Tower",
+    "oracle park": "Oracle Park",
+    "chase center": "Chase Center, San Francisco",
+    "golden gate park": "Golden Gate Park, San Francisco",
+    "ocean beach": "Ocean Beach, San Francisco",
+    "twin peaks": "Twin Peaks, San Francisco",
+    "mission dolores": "Mission Dolores",
+    "ucsf parnassus": "505 Parnassus Avenue, San Francisco",
+    "sf general hospital": "Zuckerberg San Francisco General Hospital",
+    "sfo": "San Francisco International Airport",
+    "daly city": "Serramonte Center, Daly City",
+    "pacifica": "Pacifica, California",
+    "half moon bay": "Half Moon Bay, California",
+    "downtown san mateo": "Central Park, San Mateo",
+    "downtown redwood city": "Courthouse Square, Redwood City",
+    "stanford": "Main Quad, Stanford",
+    "stanford hospital": "Stanford Hospital, 500 Pasteur Drive",
+    "downtown palo alto": "Lytton Plaza",
+    "meta hq": "1 Hacker Way, Menlo Park",
+    "googleplex": "Googleplex",
+    "nasa ames": "Ames Research Center",
+    "apple park": "Apple Park",
+    "levi's stadium": "Levi's Stadium",
+    "sjc airport": "San Jose Mineta International Airport",
+    "downtown san jose": "Plaza de Cesar Chavez, San Jose",
+    "santa clara valley medical": "Santa Clara Valley Medical Center",
+    "fremont": "Fremont Central Park, Fremont",
+    "hayward": "Hayward City Hall",
+    "oakland airport": "Oakland International Airport",
+    "oakland coliseum": "Oakland Coliseum",
+    "lake merritt": "Lake Merritt, Oakland",
+    "jack london square": "Jack London Square",
+    "highland hospital": "Highland Hospital, Oakland",
+    "alameda": "Alameda City Hall",
+    "san leandro": "San Leandro City Hall",
+    "crystal springs": "Upper Crystal Springs Reservoir",
+}
+PLACE_SETS = {"bayarea": BAYAREA_PLACES}
 HEADERS = {"User-Agent": "cs350s-private-navigation-demo"}
 ROADS = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street"
 ARTERIAL = ("motorway", "trunk", "primary")
@@ -209,18 +259,25 @@ def build(elements):
 
 def places():
     found = []
-    for label, search in PLACES.items():
+    for label, search in PLACE_SETS.get(STEM, PLACES).items():
         params = urllib.parse.urlencode({"q": search, "format": "json", "limit": 1, "bounded": 1,
                                          "viewbox": f"{west},{north},{east},{south}"})
         request = urllib.request.Request(f"https://nominatim.openstreetmap.org/search?{params}", headers=HEADERS)
-        hits = json.load(urllib.request.urlopen(request, timeout=30))
+        hits = None
+        for attempt in range(3):  # Nominatim times out now and then; retry, then skip the place
+            try:
+                hits = json.load(urllib.request.urlopen(request, timeout=30))
+                break
+            except Exception as error:
+                print(f"  retrying {label} after {error}")
+                time.sleep(5 * (attempt + 1))
         time.sleep(1.1)  # Nominatim's usage policy: at most one request per second.
         if not hits:
             print(f"  not found: {label} ({search})")
             continue
         print(f"  {label:<26} {hits[0]['display_name'][:70]}")
         found.append([label, *xy(float(hits[0]["lat"]), float(hits[0]["lon"]))])
-    (DATA / "places.json").write_text(json.dumps(found))
+    (DATA / f"places{SUFFIX}.json").write_text(json.dumps(found))
 
 
 def terrain():
@@ -238,7 +295,7 @@ def terrain():
             if not path.exists():
                 url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{TERRAIN_ZOOM}/{x}/{y}.png"
                 path.write_bytes(urllib.request.urlopen(url, timeout=60).read())
-    (DATA / "terrain.json").write_text(json.dumps({
+    (DATA / f"terrain{SUFFIX}.json").write_text(json.dumps({
         "zoom": TERRAIN_ZOOM, "x0": x0, "y0": y0, "x1": x1, "y1": y1,
         "bounds": [south, west, north, east]}))
     print(f"{(x1 - x0 + 1) * (y1 - y0 + 1)} terrain tiles → {folder}")

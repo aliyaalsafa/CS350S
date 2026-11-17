@@ -29,14 +29,16 @@ const LOG_DELTA = 24; // Δ = 2^32 / P
 
 // Lay out `records` (Uint8Arrays of equal length) as the database matrix. Record i goes
 // in column floor(i / perColumn), stacked at row offset (i % perColumn) · recordBytes.
-export function setup(records, { perColumn = 1, seed = 350, n = N_LWE } = {}) {
+// `hint: false` skips the hint so the caller can compute it elsewhere (the demo splits
+// computeHint's rows across Web Workers) and assign db.hint before any client is built.
+export function setup(records, { perColumn = 1, seed = 350, n = N_LWE, hint = true } = {}) {
   const recordBytes = records[0].length;
   const cols = Math.ceil(records.length / perColumn), rows = recordBytes * perColumn;
   const D = new Uint8Array(rows * cols); // row-major
   records.forEach((rec, i) => writeRecord(D, cols, recordBytes, perColumn, i, rec));
   const A = expandA(seed, cols, n);
   const db = { D, rows, cols, n, recordBytes, perColumn, count: records.length, seed, A, version: 0 };
-  db.hint = computeHint(db);
+  db.hint = hint ? computeHint(db) : null;
   return db;
 }
 

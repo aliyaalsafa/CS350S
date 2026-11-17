@@ -73,7 +73,9 @@ class Store {
 }
 
 export class Server {
-  constructor(graph, part, { roads: roadScheme = 'simplepir', traffic: trafficScheme = 'xor', perColumn = 1 } = {}) {
+  // `deferHint`: build the roads store without its SimplePIR hint; the caller must set
+  // server.roads.db.hint (computeHint over the same db) before calling publicParams.
+  constructor(graph, part, { roads: roadScheme = 'simplepir', traffic: trafficScheme = 'xor', perColumn = 1, deferHint = false } = {}) {
     this.graph = graph;
     this.part = part;
     this.edgeIds = part.cells.map(cellEdgeIds);
@@ -81,7 +83,7 @@ export class Server {
     this.roadSizes = roads.map(r => r.length);
     this.trafficBytes = Math.max(1, ...traffic.map(r => r.length));
     const roadBytes = Math.max(...this.roadSizes);
-    this.roads = new Store(roadScheme === 'xor' ? 'xor' : 'simplepir', roads.map(r => pad(r, roadBytes)), { perColumn });
+    this.roads = new Store(roadScheme === 'xor' ? 'xor' : 'simplepir', roads.map(r => pad(r, roadBytes)), { perColumn, hint: !deferHint });
     this.traffic = new Store(trafficScheme === 'simplepir' ? 'simplepir' : 'xor', traffic.map(r => pad(r, this.trafficBytes)), { perColumn, seed: 351 });
     this.backboneCell = { edges: new Set(graph.edges.filter(e => e.arterial).map(e => e.id)) };
     this.backboneRoads = encodeRoads(graph, this.backboneCell, true);
