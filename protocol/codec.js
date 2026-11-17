@@ -11,18 +11,23 @@
 //   one u8 per edge of the cell, in the same order: slowdown code c, factor = 1 + c/8.
 //   c = 0 is free flow; c = 40 is a 6× crawl; the largest factor is 32.875×.
 //
+// Backbone (public, downloaded whole by every client): the same roads format over all
+// arterial edges, with u32 counts and u32 local indices ("wide") since it spans the map.
+//
 // Splitting the static geometry from the small, volatile weights means a traffic update
 // rewrites bytes in the small database only.
 
 export const cellEdgeIds = cell => [...cell.edges].sort((a, b) => a - b);
 
-export function encodeRoads(graph, cell) {
+export function encodeRoads(graph, cell, wide = false) {
   const ids = cellEdgeIds(cell), local = new Map();
   for (const id of ids) for (const n of [graph.edges[id].u, graph.edges[id].v]) if (!local.has(n)) local.set(n, local.size);
-  const buf = new ArrayBuffer(4 + local.size * 12 + ids.length * 5), dv = new DataView(buf);
-  dv.setUint16(0, local.size, true);
-  dv.setUint16(2, ids.length, true);
-  let o = 4;
+  const H = wide ? 8 : 4, E = wide ? 9 : 5;
+  const buf = new ArrayBuffer(H + local.size * 12 + ids.length * E), dv = new DataView(buf);
+  const count = wide ? (o, v) => dv.setUint32(o, v, true) : (o, v) => dv.setUint16(o, v, true);
+  count(0, local.size);
+  count(H / 2, ids.length);
+  let o = H;
   for (const n of local.keys()) {
     dv.setUint32(o, n, true);
     dv.setFloat32(o + 4, graph.nodes[n][0], true);
@@ -31,26 +36,28 @@ export function encodeRoads(graph, cell) {
   }
   for (const id of ids) {
     const e = graph.edges[id];
-    dv.setUint16(o, local.get(e.u), true);
-    dv.setUint16(o + 2, local.get(e.v), true);
-    dv.setUint8(o + 4, e.arterial ? 1 : 0);
-    o += 5;
+    count(o, local.get(e.u));
+    count(o + H / 2, local.get(e.v));
+    dv.setUint8(o + H, e.arterial ? 1 : 0);
+    o += E;
   }
   return new Uint8Array(buf);
 }
 
-export function decodeRoads(bytes) {
+export function decodeRoads(bytes, wide = false) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const nodeCount = dv.getUint16(0, true), edgeCount = dv.getUint16(2, true);
+  const H = wide ? 8 : 4, E = wide ? 9 : 5;
+  const count = wide ? o => dv.getUint32(o, true) : o => dv.getUint16(o, true);
+  const nodeCount = count(0), edgeCount = count(H / 2);
   const ids = new Array(nodeCount), nodes = {};
-  let o = 4;
+  let o = H;
   for (let i = 0; i < nodeCount; i++, o += 12) {
     ids[i] = dv.getUint32(o, true);
     nodes[ids[i]] = [dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true)];
   }
   const edges = [];
-  for (let i = 0; i < edgeCount; i++, o += 5) {
-    const u = ids[dv.getUint16(o, true)], v = ids[dv.getUint16(o + 2, true)], arterial = dv.getUint8(o + 4) & 1;
+  for (let i = 0; i < edgeCount; i++, o += E) {
+    const u = ids[count(o)], v = ids[count(o + H / 2)], arterial = dv.getUint8(o + H) & 1;
     const length = Math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1]);
     edges.push({ u, v, arterial: !!arterial, base: length * (arterial ? .6 : 1) });
   }

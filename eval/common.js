@@ -8,8 +8,8 @@ import { rng } from '../data/synthetic.js';
 const here = dirname(fileURLToPath(import.meta.url));
 export const RESULTS = join(here, 'results');
 
-export function loadMap() {
-  return build(JSON.parse(readFileSync(join(here, '..', 'data', 'graph.json'), 'utf8')));
+export function loadMap(file = 'graph.json') {
+  return build(JSON.parse(readFileSync(join(here, '..', 'data', file), 'utf8')));
 }
 
 export const time = fn => {

@@ -75,22 +75,25 @@ if rows:
     ax.legend(loc='center left', bbox_to_anchor=(0, .62), fontsize=7)
     save(fig, 'fig_update_cost.png')
 
-# 3. Route quality: route found and median stretch vs K, per partition size.
+# 3. Route quality: route found and P90 stretch vs K, per public cell-selection policy.
 rows = load('route_quality.csv')
 if rows:
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7, 2.6))
-    for i, cells in enumerate(sorted({r['cells'] for r in rows})):
-        rs = sorted((r for r in rows if r['cells'] == cells), key=lambda r: r['K'])
-        frac = [100 * r['K'] / cells for r in rs]
-        a.plot(frac, [100 * r['found'] for r in rs], marker='o', color=C[i], label=f'{int(cells)} cells')
-        ok = [(f, r['stretchP90']) for f, r in zip(frac, rs) if r['stretchP90'] == r['stretchP90']]
-        if ok:
-            b.plot(*zip(*ok), marker='o', color=C[i], label=f'{int(cells)} cells')
-    a.set(xlabel='K as % of all cells', ylabel='trips with a route (%)', ylim=(0, 102))
-    b.set(xlabel='K as % of all cells', ylabel='90th-percentile stretch\n(private / best, trips with a route)')
-    a.legend(loc='center right'); b.legend(loc='upper right')
-    fig.subplots_adjust(wspace=.35)
-    save(fig, 'fig_route_quality.png')
+    names = {'corridor': 'Corridor only', 'backbone': 'Ends + public backbone', 'hybrid': 'Ends + corridor + backbone'}
+    for cells in sorted({r['cells'] for r in rows}):
+        fig, (a, b) = plt.subplots(1, 2, figsize=(7, 2.6))
+        for i, policy in enumerate(names):
+            rs = sorted((r for r in rows if r['cells'] == cells and r.get('policy', 'corridor') == policy), key=lambda r: r['K'])
+            if not rs:
+                continue
+            Ks = [r['K'] for r in rs]
+            a.plot(Ks, [100 * r['found'] for r in rs], marker='o', color=C[i], label=names[policy])
+            ok = [(k, r['stretchP90']) for k, r in zip(Ks, rs) if r['stretchP90'] == r['stretchP90']]
+            b.plot(*zip(*ok), marker='o', color=C[i], label=names[policy])
+        a.set(xlabel=f'K (private cells per trip, of {int(cells)})', ylabel='feasible trips with a route (%)', ylim=(0, 102))
+        b.set(xlabel=f'K (private cells per trip, of {int(cells)})', ylabel='90th-percentile stretch\n(private / best)')
+        a.legend(loc='lower right', fontsize=7)
+        fig.subplots_adjust(wspace=.35)
+        save(fig, f'fig_route_quality_{int(cells)}.png')
 
 # 4. Drives: travel time relative to the non-private oracle.
 rows = load('drives.csv')
@@ -118,3 +121,27 @@ if rows:
     ax.set_title(f"{rows[0]['embedding']} embedding, p = {int(rows[0]['p'])}", fontsize=9, color=INK)
     ax.legend(loc='upper right', fontsize=7)
     save(fig, 'fig_embedding.png')
+
+# 6. Cell size: padding vs queries per trip vs per-trip and one-time download.
+for name in sorted(f for f in os.listdir(R) if f.startswith('cell_tradeoff') and f.endswith('.csv')):
+    rows = load(name)
+    tag = name[len('cell_tradeoff'):-4]
+    fig, axes = plt.subplots(1, 3, figsize=(9, 2.6))
+    for i, part in enumerate(['balanced', 'grid']):
+        rs = sorted((r for r in rows if r['partition'] == part), key=lambda r: r['cells'])
+        if not rs:
+            continue
+        N = [r['cells'] for r in rs]
+        label = 'k-d balanced cells' if part == 'balanced' else 'uniform grid'
+        axes[0].plot(N, [r['paddingOverhead'] for r in rs], marker='o', color=C[i], label=label)
+        axes[1].plot(N, [r['K90'] for r in rs], marker='o', color=C[i], label=label)
+        axes[2].plot(N, [(r['tripUpBytes'] + r['tripDownBytes']) / 1e6 for r in rs], marker='o', color=C[i], label=label)
+        if part == 'balanced':
+            axes[2].plot(N, [r['hintBytes'] / 1e6 for r in rs], marker='s', ls='--', lw=1.5, color=C[2], label='one-time hint (balanced)')
+    axes[0].set(xscale='log', ylabel='padding overhead (×)', xlabel='cells')
+    axes[1].set(xscale='log', yscale='log', ylabel='K for 90% of trips', xlabel='cells')
+    axes[2].set(xscale='log', yscale='log', ylabel='MB', xlabel='cells')
+    axes[2].set_title('per-trip traffic (solid) vs hint', fontsize=8, color=INK)
+    axes[0].legend(loc='upper left', fontsize=7); axes[2].legend(loc='upper right', fontsize=6)
+    fig.subplots_adjust(wspace=.4)
+    save(fig, f'fig_cell_tradeoff{tag}.png')

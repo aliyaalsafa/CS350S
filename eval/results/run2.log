@@ -1,0 +1,89 @@
+corridor cells=64 K=2: route found 15%, median stretch 1.000
+corridor cells=64 K=4: route found 44%, median stretch 1.000
+corridor cells=64 K=6: route found 68%, median stretch 1.000
+corridor cells=64 K=8: route found 86%, median stretch 1.000
+corridor cells=64 K=12: route found 98%, median stretch 1.000
+corridor cells=64 K=16: route found 99%, median stretch 1.000
+backbone cells=64 K=2: route found 69%, median stretch 1.013
+backbone cells=64 K=4: route found 85%, median stretch 1.000
+backbone cells=64 K=6: route found 93%, median stretch 1.000
+backbone cells=64 K=8: route found 97%, median stretch 1.000
+backbone cells=64 K=12: route found 100%, median stretch 1.000
+backbone cells=64 K=16: route found 100%, median stretch 1.000
+hybrid cells=64 K=2: route found 69%, median stretch 1.013
+hybrid cells=64 K=4: route found 83%, median stretch 1.000
+hybrid cells=64 K=6: route found 88%, median stretch 1.000
+hybrid cells=64 K=8: route found 96%, median stretch 1.000
+hybrid cells=64 K=12: route found 99%, median stretch 1.000
+hybrid cells=64 K=16: route found 100%, median stretch 1.000
+corridor cells=256 K=4: route found 12%, median stretch 1.000
+corridor cells=256 K=8: route found 36%, median stretch 1.000
+corridor cells=256 K=12: route found 56%, median stretch 1.000
+corridor cells=256 K=16: route found 70%, median stretch 1.000
+corridor cells=256 K=20: route found 84%, median stretch 1.000
+corridor cells=256 K=30: route found 94%, median stretch 1.000
+corridor cells=256 K=40: route found 96%, median stretch 1.000
+backbone cells=256 K=4: route found 56%, median stretch 1.024
+backbone cells=256 K=8: route found 73%, median stretch 1.000
+backbone cells=256 K=12: route found 82%, median stretch 1.000
+backbone cells=256 K=16: route found 88%, median stretch 1.000
+backbone cells=256 K=20: route found 92%, median stretch 1.000
+backbone cells=256 K=30: route found 99%, median stretch 1.000
+backbone cells=256 K=40: route found 100%, median stretch 1.000
+hybrid cells=256 K=4: route found 50%, median stretch 1.007
+hybrid cells=256 K=8: route found 74%, median stretch 1.000
+hybrid cells=256 K=12: route found 84%, median stretch 1.000
+hybrid cells=256 K=16: route found 88%, median stretch 1.000
+hybrid cells=256 K=20: route found 92%, median stretch 1.000
+hybrid cells=256 K=30: route found 96%, median stretch 1.000
+hybrid cells=256 K=40: route found 98%, median stretch 1.000
+corridor cells=1024 K=8: route found 8%, median stretch 1.024
+corridor cells=1024 K=16: route found 20%, median stretch 1.000
+corridor cells=1024 K=24: route found 35%, median stretch 1.000
+corridor cells=1024 K=32: route found 47%, median stretch 1.000
+corridor cells=1024 K=48: route found 69%, median stretch 1.000
+corridor cells=1024 K=64: route found 81%, median stretch 1.000
+corridor cells=1024 K=96: route found 91%, median stretch 1.000
+backbone cells=1024 K=8: route found 40%, median stretch 1.005
+backbone cells=1024 K=16: route found 58%, median stretch 1.005
+backbone cells=1024 K=24: route found 69%, median stretch 1.001
+backbone cells=1024 K=32: route found 74%, median stretch 1.000
+backbone cells=1024 K=48: route found 81%, median stretch 1.000
+backbone cells=1024 K=64: route found 89%, median stretch 1.000
+backbone cells=1024 K=96: route found 97%, median stretch 1.000
+hybrid cells=1024 K=8: route found 36%, median stretch 1.001
+hybrid cells=1024 K=16: route found 58%, median stretch 1.000
+hybrid cells=1024 K=24: route found 70%, median stretch 1.000
+hybrid cells=1024 K=32: route found 76%, median stretch 1.000
+hybrid cells=1024 K=48: route found 88%, median stretch 1.000
+hybrid cells=1024 K=64: route found 90%, median stretch 1.000
+hybrid cells=1024 K=96: route found 95%, median stretch 1.000
+wrote eval/results/route_quality.csv (60 rows)
+cells=256 K=20 roads=simplepir traffic=xor: trip 172 ms, 21 KiB up, 395 KiB down, hint 19.6 MB
+cells=256 K=20 roads=simplepir traffic=simplepir: trip 161 ms, 40 KiB up, 408 KiB down, hint 21.0 MB
+cells=256 K=20 roads=xor traffic=xor: trip 44 ms, 3 KiB up, 208 KiB down, hint 0.0 MB
+cells=1024 K=48 roads=simplepir traffic=xor: trip 228 ms, 204 KiB up, 296 KiB down, hint 6.1 MB
+cells=1024 K=48 roads=simplepir traffic=simplepir: trip 287 ms, 384 KiB up, 306 KiB down, hint 6.5 MB
+cells=1024 K=48 roads=xor traffic=xor: trip 101 ms, 24 KiB up, 157 KiB down, hint 0.0 MB
+wrote eval/results/trip_cost.csv (6 rows)
+baseline combined DB: 1024 × 1594 B, hint 1200 ms
+radius 100 m: 2 dirty cells; patch 0.13 ms vs rebuild 1188 ms
+radius 300 m: 4 dirty cells; patch 0.13 ms vs rebuild 846 ms
+radius 1000 m: 13 dirty cells; patch 0.92 ms vs rebuild 846 ms
+radius 3000 m: 80 dirty cells; patch 8.40 ms vs rebuild 846 ms
+wrote eval/results/update_cost.csv (4 rows)
+wrote eval/results/drives.csv (60 rows)
+freshness: 60 drives with the incident in view; staleness max 30.0 s, median 30.0 s (bound T = 30 s)
+60 drives: live/oracle median 1.069 (mean 1.126), stale/oracle median 1.339 (mean 1.410); constant query count on every tick: true
+79 of 80 trips feasible
+grid N=16: record 143400 B (padding 2.39×), K90=2, trip 0 KiB up / 1164 KiB down, hint 587.4 MB
+grid N=64: record 46911 B (padding 3.06×), K90=5, trip 1 KiB up / 953 KiB down, hint 192.1 MB
+grid N=256: record 14307 B (padding 3.58×), K90=18, trip 19 KiB up / 1047 KiB down, hint 58.6 MB
+grid N=1024: record 5164 B (padding 4.77×), K90=62, trip 264 KiB up / 1297 KiB down, hint 21.2 MB
+grid N=4096: record 2320 B (padding 7.47×), K90=315, trip 5355 KiB up / 2950 KiB down, hint 9.5 MB
+balanced N=16: record 62824 B (padding 1.04×), K90=2, trip 0 KiB up / 515 KiB down, hint 257.3 MB
+balanced N=64: record 16939 B (padding 1.08×), K90=5, trip 1 KiB up / 350 KiB down, hint 69.4 MB
+balanced N=256: record 4789 B (padding 1.15×), K90=18, trip 19 KiB up / 356 KiB down, hint 19.6 MB
+balanced N=1024: record 1485 B (padding 1.26×), K90=93, trip 395 KiB up / 566 KiB down, hint 6.1 MB
+balanced N=4096: record 532 B (padding 1.46×), K90=315, trip 5355 KiB up / 684 KiB down, hint 2.2 MB
+wrote eval/results/cell_tradeoff.csv (10 rows)

@@ -23,8 +23,8 @@ export class Drive {
     this.log = []; // per tick: queries sent (always K), whether the route changed
   }
 
-  start(o, d, roadsK) {
-    const trip = this.client.trip(this.server, o, d, roadsK);
+  start(o, d, roadsK, policy = 'backbone') {
+    const trip = this.client.trip(this.server, o, d, roadsK, { policy });
     this.cells = trip.cells;
     this.dest = trip.t;
     this.at = trip.s;
@@ -63,6 +63,8 @@ export class Drive {
     const recs = this.client.fetchTraffic(this.server, queries);
     // Dummy answers are discarded; real ones refresh the cache.
     recs.slice(0, wanted.length).forEach(r => this.traffic.set(r.cell, r.bytes));
+    // The public backbone traffic is re-downloaded whole every period by every client.
+    if (this.traffic.has('backbone')) this.traffic.set('backbone', this.server.backboneTraffic());
     const before = this.path.join(',');
     this.replan();
     const rerouted = this.path && this.path.join(',') !== before;

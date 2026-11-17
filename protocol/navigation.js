@@ -10,8 +10,14 @@
 //               costs only the bytes it rewrites. SimplePIR is also supported here; it
 //               patches its hint incrementally and broadcasts the patch to every client.
 //
+// Backbone: the arterial roads (motorway, trunk, primary) and their traffic are public
+// and downloaded whole by every client, so fetching them reveals nothing. They carry
+// the long middle of a trip, so the K private cells can go to the streets near the
+// origin and destination (the HPRoP idea of a coarse public level over private detail).
+//
 // A trip is always K roads queries plus K traffic queries for the same K cells, so the
-// server's view has the same shape for every trip. While driving, TrafficSchedule sends
+// server's view has the same shape for every trip. Which K cells is a fixed, public
+// policy (Client.PLANS); the policy never depends on the trip. While driving, TrafficSchedule sends
 // exactly K traffic queries every T seconds (see schedule.js).
 //
 // Server.log records only what a real server would see: which database, which server,
@@ -77,13 +83,22 @@ export class Server {
     const roadBytes = Math.max(...this.roadSizes);
     this.roads = new Store(roadScheme === 'xor' ? 'xor' : 'simplepir', roads.map(r => pad(r, roadBytes)), { perColumn });
     this.traffic = new Store(trafficScheme === 'simplepir' ? 'simplepir' : 'xor', traffic.map(r => pad(r, this.trafficBytes)), { perColumn, seed: 351 });
+    this.backboneCell = { edges: new Set(graph.edges.filter(e => e.arterial).map(e => e.id)) };
+    this.backboneRoads = encodeRoads(graph, this.backboneCell, true);
     this.log = [];
     this.cost = { events: 0, incremental: 0, rebuild: 0, bytes: 0, broadcast: 0, ms: 0 };
   }
 
+  // Current backbone traffic: one byte per arterial edge, the same file for every client.
+  backboneTraffic() {
+    const codes = encodeTraffic(this.graph, this.backboneCell);
+    this.log.push({ db: 'backbone', server: 0, view: null, up: 0, down: codes.length });
+    return codes;
+  }
+
   // What every client downloads once, before any query: public parameters and hints.
   publicParams() {
-    return { cells: this.part.cells.length, roads: this.roads.params(), traffic: this.traffic.params() };
+    return { cells: this.part.cells.length, roads: this.roads.params(), traffic: this.traffic.params(), backbone: this.backboneRoads };
   }
 
   // Every query against a store goes through here. `server` is 0 or 1 for two-server PIR.
@@ -178,6 +193,25 @@ export class Client {
     this.roads = new Reader(params.roads);
     this.traffic = new Reader(params.traffic);
     this.hintBytes = (params.roads.hint?.byteLength ?? 0) + (params.traffic.hint?.byteLength ?? 0);
+    this.backbone = params.backbone && { cell: 'backbone', decoded: decodeRoads(params.backbone, true) };
+    this.backboneBytes = params.backbone?.byteLength ?? 0;
+  }
+
+  // Which K cells to fetch, as a fixed public policy:
+  //   corridor  the K cells nearest the straight line from origin to destination
+  //   backbone  K/2 cells nearest each endpoint, plus the public backbone for the middle
+  //   hybrid    K/4 nearest each endpoint, the rest along the corridor, plus the backbone
+  // Every policy returns exactly K distinct cells, topping up from the corridor ranking
+  // when the endpoint groups overlap.
+  plan(o, d, K, policy = 'backbone') {
+    const corridor = this.corridor(o, d, this.N);
+    if (policy === 'corridor') return corridor.slice(0, K);
+    const share = policy === 'hybrid' ? K >> 2 : K >> 1;
+    const byDistance = p => {
+      const dist = this.part.cells.map(c => rectDistance(c.rect, p));
+      return [...Array(this.N).keys()].sort((a, b) => dist[a] - dist[b]).slice(0, share);
+    };
+    return [...new Set([...byDistance(o), ...byDistance(d), ...corridor])].slice(0, K);
   }
 
   // The K cells nearest the straight line from origin to destination, always including
@@ -226,19 +260,23 @@ export class Client {
     return { s, t, route: dijkstra(local.edges, s, t) };
   }
 
-  // A full trip: K roads queries + K traffic queries over the same corridor, then local
+  // A full trip: K roads queries + K traffic queries for the planned cells, then local
   // Dijkstra. `traffic: false` skips the traffic DB (used to measure what live traffic buys).
-  trip(server, o, d, K, { traffic = true } = {}) {
-    const cells = this.corridor(o, d, K), t0 = now();
-    const roadRecs = this.fetchRoads(server, cells), t1 = now();
+  // Policies other than `corridor` also use the public backbone and its current traffic.
+  trip(server, o, d, K, { traffic = true, policy = 'backbone' } = {}) {
+    const cells = this.plan(o, d, K, policy), t0 = now();
+    const fetched = this.fetchRoads(server, cells), t1 = now();
     const trafficRecs = traffic ? this.fetchTraffic(server, cells) : [], t2 = now();
+    const useBackbone = policy !== 'corridor' && this.backbone;
+    if (useBackbone && traffic) trafficRecs.push({ cell: 'backbone', bytes: server.backboneTraffic() });
+    const roadRecs = useBackbone ? [...fetched, this.backbone] : fetched;
     const local = this.assemble(roadRecs, new Map(trafficRecs.map(r => [r.cell, r.bytes])));
     const { s, t, route } = this.route(local, o, d), t3 = now();
     // Kept so a Drive (schedule.js) can keep re-weighting this corridor as traffic arrives.
     Object.assign(this, { local, cells, lastRoadRecs: roadRecs, lastTraffic: trafficRecs });
     return {
       cells,
-      queries: roadRecs.map(r => ({ secret: r.cell, view: r.display })),
+      queries: fetched.map(r => ({ secret: r.cell, view: r.display })),
       nodes: local.nodes, s, t, route,
       timings: { roads: t1 - t0, traffic: t2 - t1, route: t3 - t2 },
     };
@@ -253,6 +291,8 @@ export function nearest(nodes, [x, y]) {
   }
   return best;
 }
+
+const rectDistance = ([x0, y0, x1, y1], [x, y]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
 
 // Distance from a rectangle to the segment a–b, sampled along the segment.
 function segmentDistance([x0, y0, x1, y1], [ax, ay], [bx, by]) {

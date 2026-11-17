@@ -9,12 +9,16 @@ node --test test/               # PIR and protocol tests (Node 20+)
 
 ## Evaluation
 
+The security argument, accepted leakage, and how our incremental hint patching relates to incremental PIR are in [`docs/design-notes.md`](docs/design-notes.md).
+
 All scripts are Node and need no packages; `plot.py` needs matplotlib. Results land in `eval/results/`.
 
 ```bash
 node eval/pir_bench.js          # PIR scaling + incremental vs full-rebuild updates (~10 min; --quick ~1 min)
 node eval/map_eval.js           # route found / stretch vs K and cells; per-trip cost with real PIR
-node eval/traffic_eval.js       # incident update cost vs baseline; simulated drives with live traffic
+node eval/traffic_eval.js       # incident update cost vs baseline; simulated drives with live traffic, freshness
+node eval/cell_tradeoff.js      # cell size: padding vs K needed vs per-trip and hint bytes
+node eval/cell_tradeoff.js --map=bayarea.json --maxKm=40   # same, on the Bay Area map (build it with data/prepare_map.py --pbf)
 python3 eval/plot.py            # fig_*.png for the report
 ```
 

@@ -75,6 +75,14 @@ class OracleDrive extends Drive {
     if (r) this.path = from === a ? r.path : [a, ...r.path];
   }
 }
+// Whether the drive's local weights reflect a slowdown on any of these graph edges.
+function knows(drive, ids) {
+  return ids.some(id => {
+    const e = graph.edges[id], key = e.u < e.v ? `${e.u},${e.v}` : `${e.v},${e.u}`;
+    return drive.edgeCells.has(key) && drive.factorFor({ id: key }) > 1;
+  });
+}
+
 // Private client that keeps the same query schedule but ignores what it receives.
 class StaleDrive extends Drive {
   replan() {}
@@ -95,7 +103,10 @@ for (const [o, d] of trips) {
     const drive = new Kind(client, server, graph, { K: TRAFFIC_K, T, speed: SPEED });
     const trip = drive.start(o, d, ROADS_K);
     if (!trip.route) { result.skip = true; break; }
+    const fresh = {};
     const run = drive.run(1000, (i, dr) => {
+      // Freshness (live client only): how long after the incident its local weights show it.
+      if (name === 'live' && fresh.at !== undefined && fresh.learned === undefined && knows(dr, scenario[0])) fresh.learned = dr.elapsed;
       if (i !== 1) return;
       // Two minutes in, a crawl appears across the road ahead of the live client's plan.
       if (!scenario.length) {
@@ -103,18 +114,29 @@ for (const [o, d] of trips) {
         scenario.push(near(graph.nodes[ahead], 400));
       }
       server.setWeights(scenario[0], 8);
+      if (name === 'live') {
+        fresh.at = dr.elapsed;
+        // In view: the incident is on the public backbone or in the next K cells ahead,
+        // the cells the schedule refreshes. Our freshness bound (T) applies to these.
+        const ahead = new Set(dr.aheadCells().filter(c => dr.cells.includes(c)).slice(0, TRAFFIC_K));
+        fresh.inView = scenario[0].some(id => graph.edges[id].arterial || ahead.has(part.nodeCell[graph.edges[id].u]) || ahead.has(part.nodeCell[graph.edges[id].v]));
+      }
     });
     result[name] = run.seconds;
     result[`${name}Ticks`] = run.ticks;
     if (name === 'live') {
       result.reroutes = drive.log.filter(t => t.rerouted).length;
       result.constantQueries = drive.log.every(t => t.queries === TRAFFIC_K);
+      result.inView = fresh.inView;
+      result.stalenessSec = fresh.learned === undefined ? NaN : fresh.learned - fresh.at;
     }
   }
   if (result.skip || !result.oracle) continue;
-  driveRows.push({ trip: driveRows.length, liveSec: result.live, staleSec: result.stale, oracleSec: result.oracle, liveVsOracle: result.live / result.oracle, staleVsOracle: result.stale / result.oracle, reroutes: result.reroutes, ticks: result.liveTicks, constantQueries: result.constantQueries });
+  driveRows.push({ trip: driveRows.length, liveSec: result.live, staleSec: result.stale, oracleSec: result.oracle, liveVsOracle: result.live / result.oracle, staleVsOracle: result.stale / result.oracle, reroutes: result.reroutes, ticks: result.liveTicks, constantQueries: result.constantQueries, incidentInView: result.inView, stalenessSec: result.stalenessSec, periodSec: T });
 }
 reset();
 writeCsv('drives.csv', driveRows);
 const r = driveRows;
+const inView = r.filter(x => x.incidentInView && x.stalenessSec === x.stalenessSec);
+console.log(`freshness: ${inView.length} drives with the incident in view; staleness max ${Math.max(...inView.map(x => x.stalenessSec)).toFixed(1)} s, median ${median(inView.map(x => x.stalenessSec)).toFixed(1)} s (bound T = ${T} s)`);
 console.log(`${r.length} drives: live/oracle median ${median(r.map(x => x.liveVsOracle)).toFixed(3)} (mean ${mean(r.map(x => x.liveVsOracle)).toFixed(3)}), stale/oracle median ${median(r.map(x => x.staleVsOracle)).toFixed(3)} (mean ${mean(r.map(x => x.staleVsOracle)).toFixed(3)}); constant query count on every tick: ${r.every(x => x.constantQueries)}`);

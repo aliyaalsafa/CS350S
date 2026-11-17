@@ -65,3 +65,16 @@ test('a drive sends exactly K traffic queries per tick, through reroutes, until 
   assert.ok(drive.log.some(t => t.rerouted), 'expected the jam to trigger a reroute');
   assert.notDeepEqual(along, drive.path);
 });
+
+test('every policy fetches exactly K distinct cells; backbone routes where a short corridor cannot', () => {
+  const graph = fresh(), part = partition(graph, 64, true);
+  const server = new Server(graph, part, { roads: 'xor' }), client = new Client(part, server.publicParams());
+  for (const policy of ['corridor', 'backbone', 'hybrid'])
+    for (const K of [2, 5, 9]) {
+      const cells = client.plan(O, D, K, policy);
+      assert.equal(new Set(cells).size, K);
+    }
+  // Two cells around each end: the corridor can't span the city, the backbone can.
+  assert.equal(client.trip(server, O, D, 4, { policy: 'corridor' }).route, null);
+  assert.ok(client.trip(server, O, D, 4, { policy: 'backbone' }).route);
+});
