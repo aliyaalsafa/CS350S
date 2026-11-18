@@ -1,389 +1,502 @@
-// UI only: drawing, input, and readouts. Protocol logic is in ../protocol, map data in ../data.
-import { build, partition, dijkstra } from '../protocol/graph.js';
-import { Server, Client } from '../protocol/navigation.js';
-import { syntheticCity } from '../data/synthetic.js';
-
-// data/*.json come from data/prepare_map.py (OSM extracts); without them the page falls
+// UI only: input, readouts, and the overlay. Two workers do the heavy work, so nothing
+// here waits on it: engine.js runs the protocol, streets.js draws the base map.
+//
+// data/*.json come from data/prepare_map.py (OSM extracts); without them the engine falls
 // back to a small synthetic city. Two maps: the Bay Area (San Francisco to San Jose, the
 // default) and the original Stanford / Palo Alto extract (?map=stanford).
 const MAPS = {
   bayarea: { files: ['bayarea', 'places_bayarea', 'terrain_bayarea'], cells: 1024, K: 16 },
   stanford: { files: ['graph', 'places', 'terrain'], cells: 256, K: 20 },
 };
-const mapName = MAPS[new URLSearchParams(location.search).get('map')] ? new URLSearchParams(location.search).get('map') : 'bayarea';
-const MAP = MAPS[mapName];
-const load = path => fetch(path).then(r => (r.ok ? r.json() : null)).catch(() => null);
-const [data, places, terrainMeta] = await Promise.all(MAP.files.map(name => load(`../data/${name}.json`)));
-const graph = build(data ?? syntheticCity());
-const CELLS = data ? MAP.cells : 64;
-let part, server, client, ready = false;
-
-const state = { o: null, d: null, trip: null, oracle: null, K: MAP.K, reveal: false, mode: 'route', balanced: true, note: '' };
-
-// Rows of H = D·A are independent, so split them across workers, one per core (capped).
-// Same result as simplepir.computeHint on the main thread, just faster and off it.
-function parallelHint(db) {
-  const { D, rows, cols, n, A } = db, H = new Uint32Array(rows * n);
-  const W = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 8, rows));
-  return Promise.all(Array.from({ length: W }, (_, w) => new Promise((resolve, reject) => {
-    const r0 = Math.floor((rows * w) / W), r1 = Math.floor((rows * (w + 1)) / W);
-    const worker = new Worker('hint-worker.js', { type: 'module' });
-    worker.onmessage = ({ data: block }) => { H.set(block, r0 * n); worker.terminate(); resolve(); };
-    worker.onerror = reject;
-    worker.postMessage({ D: D.slice(r0 * cols, r1 * cols), rows: r1 - r0, cols, n, A });
-  }))).then(() => { db.hint = H; });
-}
-
-// The partition is the server's choice and public. Switching it rebuilds the database
-// from the current weights, so traffic carries over but the cost counters restart.
-async function repartition() {
-  ready = false;
-  const started = performance.now();
-  status('building the private map database…');
-  await nextFrame();
-  part = partition(graph, CELLS, state.balanced);
-  const next = new Server(graph, part, { deferHint: true });
-  const { rows, cols, n } = next.roads.db;
-  status(`computing the SimplePIR hint (${(rows * cols * n / 1e9).toFixed(1)} billion multiply-adds, in parallel)…`);
-  await parallelHint(next.roads.db);
-  server = next;
-  client = new Client(part, server.publicParams());
-  ready = true;
-  state.buildMs = performance.now() - started;
-  trip();
-}
-const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
-const status = text => { $('readout').textContent = text; };
+const url = new URLSearchParams(location.search);
+const mapName = MAPS[url.get('map')] ? url.get('map') : 'bayarea', MAP = MAPS[mapName];
 const $ = id => document.getElementById(id);
-const svg = $('map');
-const home = [0, 0, graph.width, graph.height];
-let view = [...home];
-// Markers, labels, and the slowdown radius are sized relative to the map, so any unit works.
-const unit = graph.width / 1000;
-const SLOWDOWN_RADIUS = 15 * unit;
+const TICK_MS = 450; // matches engine.js: wall-clock time per simulated traffic period
 
-const pathOf = edges => edges.map(e => `M${graph.nodes[e.u]}L${graph.nodes[e.v]}`).join('');
-const lineOf = (ids, coords) => 'M' + ids.map(id => coords[id]).join('L');
+const state = {
+  o: null, d: null, K: Math.min(48, Math.max(2, +url.get('k') || MAP.K)), mode: 'route', balanced: true, reveal: false,
+  ready: false, status: 'loading the map…', db: null, cost: null, note: '',
+  pending: 0, waiting: false, plan: null, trip: null, queries: [], start: 0, spent: 0, checks: 0, nextCheck: 0, drive: null,
+};
+let map = null, view = null, places = [], rects = null;
 
-// Relief and streets are drawn on a canvas under the SVG. The Bay Area has 242k road
-// segments, too many for SVG to re-rasterize on every pan and zoom, so each street layer
-// is bucketed into a BINS × BINS grid and a view draws only the buckets it overlaps.
-// The SVG on top keeps what changes: cells, route, traffic, markers, and labels.
-svg.innerHTML = `<g id="cells"></g><g id="overlay"></g>`;
-const canvas = $('streets'), ctx = canvas.getContext('2d');
-const BINS = 64, bin = (v, size) => Math.min(BINS - 1, Math.max(0, Math.floor((v / size) * BINS)));
-const layers = [
-  { arterial: false, color: '#66705f', width: .8, alpha: .55 },
-  { arterial: true, color: '#6a756d', width: 1.6, alpha: .6 },
-].map(layer => {
-  const edges = graph.edges.filter(e => e.arterial === layer.arterial), xy = new Float32Array(edges.length * 4);
-  const buckets = Array.from({ length: BINS * BINS }, () => []);
-  edges.forEach((e, i) => {
-    const [ax, ay] = graph.nodes[e.u], [bx, by] = graph.nodes[e.v];
-    xy.set([ax, ay, bx, by], 4 * i);
-    // A segment goes in every bucket its bounding box touches.
-    for (let j = bin(Math.min(ay, by), graph.height); j <= bin(Math.max(ay, by), graph.height); j++)
-      for (let k = bin(Math.min(ax, bx), graph.width); k <= bin(Math.max(ax, bx), graph.width); k++) buckets[j * BINS + k].push(i);
+const engine = new Worker('engine.js', { type: 'module' }), streets = new Worker('streets.js', { type: 'module' });
+engine.onmessage = ({ data: m }) => handlers[m.type]?.(m);
+engine.postMessage({ type: 'load', file: MAP.files[0], cells: MAP.cells, balanced: true });
+const load = name => fetch(`../data/${name}.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+const placesLoaded = load(MAP.files[1]).then(list => { places = list ?? []; });
+const terrainLoaded = load(MAP.files[2]);
+
+// ---- map drawing ---------------------------------------------------------------------------
+// The base map is a picture made by streets.js: the view plus a quarter of a view on every
+// side. A pan or zoom only moves and stretches that picture with a CSS transform; a new
+// one is requested whenever the picture no longer matches the view, and swapped in when it
+// arrives. The SVG on top holds what changes: fetched cells, routes, traffic, markers.
+
+const svg = $('map'), canvas = $('streets'), picture = canvas.getContext('bitmaprenderer');
+svg.innerHTML = `<g id="fetched"></g><g id="numbers"></g><path id="jam" class="jam"/><path id="best" class="oracle"/><path id="ride" class="ride"/>
+  <g id="labels" class="places"></g><g id="pins"></g>`;
+const MARGIN = .25;
+let shown = null, version = 0, drawing = false, frame = 0, idle = 0; // shown: { rect, version } of the picture on screen
+
+// The picture is current if it was made from this content, at this zoom, and covers the view.
+const current = () => shown && shown.version === version && shown.W === width() && Math.abs(shown.rect[2] - view[2] * (1 + 2 * MARGIN)) < 1e-6 * view[2]
+  && view[0] >= shown.rect[0] && view[1] >= shown.rect[1] && view[0] + view[2] <= shown.rect[0] + shown.rect[2] && view[1] + view[3] <= shown.rect[1] + shown.rect[3];
+
+const width = () => Math.round(svg.clientWidth * (1 + 2 * MARGIN) * (devicePixelRatio || 1)); // of the picture, in pixels
+
+function draw() {
+  if (drawing || !view || !svg.clientWidth) return;
+  drawing = true;
+  const dpr = devicePixelRatio || 1, grow = 1 + 2 * MARGIN;
+  streets.postMessage({
+    type: 'draw', version, dpr, W: width(), H: Math.round(svg.clientHeight * grow * dpr),
+    rect: [view[0] - view[2] * MARGIN, view[1] - view[3] * MARGIN, view[2] * grow, view[3] * grow],
   });
-  return { ...layer, xy, buckets: buckets.map(b => Int32Array.from(b)), seen: new Uint32Array(edges.length) };
-});
-let relief = null, stamp = 0, drawQueued = false;
-
-function drawStreets() {
-  const dpr = devicePixelRatio || 1, W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
-  if (!W || !H) return;
-  if (canvas.width !== W || canvas.height !== H) Object.assign(canvas, { width: W, height: H });
-  const [vx, vy, vw, vh] = view, kx = W / vw, ky = H / vh;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  ctx.imageSmoothingEnabled = false; // keep the relief's ordered dither crisp
-  if (relief) ctx.drawImage(relief, -vx * kx, -vy * ky, graph.width * kx, graph.height * ky);
-  const j0 = bin(vy, graph.height), j1 = bin(vy + vh, graph.height), i0 = bin(vx, graph.width), i1 = bin(vx + vw, graph.width);
-  ctx.lineCap = ctx.lineJoin = 'round';
-  for (const L of layers) {
-    const { xy, seen } = L, mark = ++stamp;
-    ctx.beginPath();
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const e of L.buckets[j * BINS + i]) {
-      if (seen[e] === mark) continue;
-      seen[e] = mark;
-      const o = 4 * e;
-      ctx.moveTo((xy[o] - vx) * kx, (xy[o + 1] - vy) * ky);
-      ctx.lineTo((xy[o + 2] - vx) * kx, (xy[o + 3] - vy) * ky);
-    }
-    Object.assign(ctx, { strokeStyle: L.color, lineWidth: L.width * dpr, globalAlpha: L.alpha });
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
 }
-// Pans and zooms can fire many times per frame; draw at most once per frame.
-function requestDraw() {
-  if (drawQueued) return;
-  drawQueued = true;
-  requestAnimationFrame(() => { drawQueued = false; drawStreets(); });
-}
-new ResizeObserver(requestDraw).observe(canvas);
-$('place').textContent = data ? `· ${data.name} · ${graph.width / 1000} × ${graph.height / 1000} km` : '· synthetic city';
-for (const a of document.querySelectorAll('[data-map]')) a.classList.toggle('is-on', a.dataset.map === mapName);
-
-// Relief is shaded in a worker (terrain.js) so the page stays responsive, then fades in
-// under the streets.
-if (terrainMeta && data) {
-  const worker = new Worker('terrain.js', { type: 'module' });
-  worker.onmessage = async ({ data: blob }) => {
-    relief = await createImageBitmap(blob);
-    worker.terminate();
-    requestDraw();
-  };
-  worker.postMessage({ meta: terrainMeta, width: graph.width });
+streets.onmessage = ({ data: m }) => {
+  drawing = false;
+  Object.assign(canvas, { width: m.bitmap.width, height: m.bitmap.height });
+  picture.transferFromImageBitmap(m.bitmap);
+  shown = { rect: m.rect, version: m.version, W: m.bitmap.width };
+  place();
+  if (!current()) draw();
+};
+// The base map changed (streets, relief, or cells arrived): tell the worker, then redraw.
+function redraw(message, transfer) {
+  if (message) streets.postMessage(message, transfer);
+  version++;
+  draw();
 }
 
-// Every landmark keeps its dot; a name is drawn only if it doesn't collide on screen
-// with one already placed, so zooming in reveals more of them.
-function placeLabels(pixels, size) {
-  const taken = [];
-  return (places ?? []).map(([name, x, y]) => {
+// Put the picture where the view says it belongs.
+function place() {
+  if (!shown) return;
+  const k = svg.clientWidth / view[2], [x, y, w] = shown.rect;
+  canvas.style.transform = `translate(${(x - view[0]) * k}px, ${(y - view[1]) * k}px) scale(${w / (view[2] * (1 + 2 * MARGIN))})`;
+}
+
+// Everything that follows the view. Runs at most once per frame.
+function paint() {
+  frame = 0;
+  if (!view) return;
+  svg.setAttribute('viewBox', view.join(' '));
+  // Markers and labels keep their size on screen: each sits in a group scaled against the zoom.
+  const s = view[2] / 1000;
+  for (const g of svg.querySelectorAll('[data-at]')) g.setAttribute('transform', `translate(${g.dataset.at}) scale(${s})`);
+  place();
+  if (!current()) draw();
+  $('numbers').replaceChildren(); // record numbers return when the view rests
+  clearTimeout(idle);
+  idle = setTimeout(settle, 160);
+}
+const repaint = () => { frame ||= requestAnimationFrame(paint); };
+new ResizeObserver(repaint).observe(svg);
+
+// Once the view rests: landmark names that don't collide, and record numbers on the cells
+// wide enough to hold one.
+function settle() {
+  const pixels = svg.clientWidth / view[2], s = view[2] / 1000, taken = [];
+  for (const g of $('labels').children) {
+    const [x, y] = g.dataset.at.split(' ').map(Number), name = g.lastChild;
     const box = [(x - view[0]) * pixels, (y - view[1]) * pixels - 7];
-    box.push(box[0] + 9 + name.length * 6.2, box[1] + 13);
+    box.push(box[0] + 9 + name.textContent.length * 6.2, box[1] + 13);
     const free = !taken.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3]);
     if (free) taken.push(box);
-    return `<circle cx="${x}" cy="${y}" r="${2.5 * size}"/>`
-      + (free ? `<text x="${x + 5 * size}" y="${y + 3.5 * size}" font-size="${10 * size}">${name}</text>` : '');
-  }).join('');
+    name.style.display = free ? '' : 'none';
+  }
+  let numbers = '';
+  for (let c = 0; rects && c < rects.length; c += 4) {
+    const x0 = rects[c], y0 = rects[c + 1], x1 = rects[c + 2], y1 = rects[c + 3];
+    if ((x1 - x0) * pixels > 32 && x1 >= view[0] && x0 <= view[0] + view[2] && y1 >= view[1] && y0 <= view[1] + view[3])
+      numbers += `<g data-at="${x0} ${y0}" transform="translate(${x0} ${y0}) scale(${s})"><text class="cell-label" x="5" y="14" font-size="10">${c / 4}</text></g>`;
+  }
+  $('numbers').innerHTML = numbers;
 }
 
-// Starting a trip: K roads queries + K traffic queries for the planned cells.
-function trip() {
-  if (!state.o || !state.d || !ready) return;
-  state.trip = client.trip(server, state.o, state.d, state.K);
-  Object.assign(state, { checks: 0, nextCheck: performance.now() + CHECK_S * 1000 });
-  setOracle();
+const line = xy => { let d = ''; for (let i = 0; xy && i < xy.length; i += 2) d += `${i ? 'L' : 'M'}${xy[i]} ${xy[i + 1]}`; return d; };
+const pin = (p, cls, r = 7) => (p ? `<g data-at="${p[0]} ${p[1]}"><circle class="${cls}" r="${r}"/></g>` : '');
+
+// The parts of the overlay that follow the trip, not the view. Planned cells are outlined
+// as soon as the client has picked them, and fill in as each one's answer arrives.
+function renderTrip() {
+  const t = state.trip, cells = state.plan ?? t?.cells ?? [], got = state.waiting ? state.queries.filter(q => q.db === 'roads').length : cells.length;
+  $('fetched').innerHTML = !rects ? '' : [...cells].map((c, i) =>
+    `<rect class="cell ${i < got ? 'is-fetched' : 'is-planned'}" x="${rects[4 * c]}" y="${rects[4 * c + 1]}" width="${rects[4 * c + 2] - rects[4 * c]}" height="${rects[4 * c + 3] - rects[4 * c + 1]}"/>`).join('');
+  $('best').setAttribute('d', line(t?.best));
+  $('ride').setAttribute('d', line(state.drive?.path ?? t?.route));
+  $('pins').innerHTML = pin(state.o, 'origin') + pin(state.d, 'destination') + pin(state.drive?.at, 'car', 5);
+  repaint();
+  renderReadout();
 }
 
-// Ground truth for the stretch readout. Uses the server's full graph, never the client's view.
-function setOracle() {
-  const { s, t } = state.trip;
-  state.oracle = dijkstra(graph.edges.map(e => ({ u: e.u, v: e.v, w: e.weight })), s, t);
-}
-
-// Scheduled traffic checks (protocol/schedule.js). While a trip is open, the client sends
-// exactly K traffic queries every CHECK_S seconds, whether or not traffic changed, and
-// reroutes locally over the roads it already has. A slowdown never triggers a query of its
-// own, so query timing can't link the client to the area that changed. A real client
-// would check every T = 30 s; the demo shortens it so you don't have to wait.
-const CHECK_S = 5;
-setInterval(() => {
-  if (!ready || !state.trip) return;
-  if (performance.now() >= state.nextCheck) {
-    state.trip = client.refresh(server, state.o, state.d);
-    state.checks++;
-    state.nextCheck += CHECK_S * 1000;
-    setOracle();
-    render();
-  } else renderSchedule();
-}, 250);
-
-function renderSchedule() {
-  const left = Math.max(0, Math.ceil((state.nextCheck - performance.now()) / 1000));
-  $('schedule').textContent = !ready || !state.trip ? ''
-    : `${state.checks ? `traffic check ${state.checks}: ${state.K} traffic queries` : `trip start: ${state.K} roads + ${state.K} traffic queries`}`
-      + ` · next check in ${left} s, sent on schedule whether or not traffic changed`;
-}
-
-function renderMap() {
-  svg.setAttribute('viewBox', view.join(' '));
-  requestDraw();
-  const zoom = graph.width / view[2], size = unit / zoom;
-  const fetched = new Set(state.trip?.queries.map(q => q.secret));
-  const pixels = svg.clientWidth / view[2];
-  $('cells').innerHTML = !part ? '' : part.cells.map(({ index: c, rect: [x0, y0, x1, y1] }) => {
-    // Record numbers only where the cell is wide enough on screen to hold one.
-    const label = (x1 - x0) * pixels > 32
-      ? `<text class="cell-label" x="${x0 + 5 * size}" y="${y0 + 14 * size}" font-size="${10 * size}">${c}</text>` : '';
-    return `<rect class="cell${fetched.has(c) ? ' is-fetched' : ''}" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/>${label}`;
-  }).join('');
-  const { trip: t, oracle } = state;
-  const marker = (p, cls) => (p ? `<circle class="${cls}" cx="${p[0]}" cy="${p[1]}" r="${7 * size}"/>` : '');
-  $('overlay').innerHTML = `
-    <path class="jam" d="${pathOf(graph.edges.filter(e => e.weight > e.base))}"/>
-    ${oracle ? `<path class="oracle" d="${lineOf(oracle.path, graph.nodes)}"/>` : ''}
-    ${t?.route ? `<path class="ride" d="${lineOf(t.route.path, t.nodes)}"/>` : ''}
-    <g class="places">${placeLabels(pixels, size)}</g>
-    ${marker(state.o, 'origin')}${marker(state.d, 'destination')}`;
-
-  const r = t?.route, o = state.oracle;
-  // A trip's numbers win over the reporting hint, so stretch stays visible as traffic changes.
-  if (!ready) return;
-  $('readout').textContent = state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'
-    : !state.o ? 'click the map to set an origin · scroll to zoom, drag to pan'
-    : !state.d ? 'click again to set a destination'
-    : !r ? `no route inside the ${state.K} fetched cells: the trip needs more than K`
-    : `stretch ${(r.cost / o.cost).toFixed(2)}× · private route ${(r.cost / 1000).toFixed(1)} · best route ${(o.cost / 1000).toFixed(1)} (cost, km)`;
+function renderReadout() {
+  const t = state.trip, dr = state.drive, clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const picking = !state.o ? 'click the map to set an origin · scroll to zoom, drag to pan' : !state.d ? 'click again to set a destination' : '';
+  $('readout').textContent = !state.ready ? (picking && state.o ? `${picking} · ${state.status}` : state.status)
+    : dr?.ticks ? `${dr.arrived ? 'arrived in' : 'driving ·'} ${clock(dr.elapsed)} · ${dr.ticks.length} × ${dr.K} traffic queries · ${dr.ticks.filter(k => k.rerouted).length} re-routed`
+    : state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'
+    : picking ? picking
+    : state.waiting ? `fetching ${state.K} cells privately…`
+    : !t?.found ? `no route inside the ${state.K} fetched cells: the trip needs more than K`
+    : `stretch ${(t.cost / t.bestCost).toFixed(2)}× · private route ${(t.cost / 1000).toFixed(1)} · best route ${(t.bestCost / 1000).toFixed(1)} (cost, km)`;
   svg.classList.toggle('is-traffic', state.mode === 'traffic');
   $('mode-route').classList.toggle('is-on', state.mode === 'route');
   $('mode-report').classList.toggle('is-on', state.mode === 'traffic');
+  $('drive').classList.toggle('is-on', !!dr && !dr.arrived);
+  $('drive').textContent = dr && !dr.arrived ? 'stop' : 'drive';
 }
+
+// ---- the server's view ---------------------------------------------------------------------
+
+const size = b => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
+
+// One row of pixels per query, one pixel per record: all the server sees is noise. With
+// the secret shown, the record each query really asked for is marked.
+function drawQuery(q, row) {
+  const c = $(`q-${q.db}`), N = q.view.length, image = c.getContext('2d').createImageData(N, 1);
+  const secret = state.reveal && state.trip && !state.waiting ? state.trip.cells[row] : -1;
+  for (let j = 0; j < N; j++) {
+    const l = 140 + q.view[j] * .4;
+    image.data.set(Math.abs(j - secret) < 4 ? [140, 21, 21, 255] : [l, l + 3, l - 3, 255], 4 * j);
+  }
+  c.getContext('2d').putImageData(image, 0, 2 * row);
+}
+
+function renderQueries() {
+  const rows = { roads: 0, traffic: 0 };
+  for (const db in rows) Object.assign($(`q-${db}`), { width: state.db?.count ?? 1, height: Math.max(1, 2 * state.K - 1) });
+  for (const q of state.queries) if (q.view) drawQuery(q, rows[q.db]++);
+  $('totals').textContent = state.trip ? `trip start: ${state.K} roads + ${state.K} traffic queries · ${size(state.start)}` : '';
+  renderCost();
+}
+
+// What the client has downloaded and uploaded, on one scale.
+function renderCost() {
+  const db = state.db;
+  if (!db) return;
+  const once = db.hintBytes + db.backboneBytes, all = db.wholeMapBytes, max = Math.max(once, all, state.spent);
+  for (const [key, bytes] of [['trip', state.spent], ['once', once], ['all', all]]) {
+    $(`bar-${key}`).style.width = `${(100 * bytes) / max}%`;
+    $(`num-${key}`).textContent = bytes ? size(bytes) : '–';
+  }
+}
+
+// While a trip is open the client checks traffic on a fixed timer; say when the next one is.
+function renderSchedule() {
+  const t = state.trip, left = Math.max(0, Math.ceil((state.nextCheck - performance.now()) / 1000));
+  $('schedule').textContent = !t || state.drive || state.waiting ? ''
+    : `${state.checks ? `check ${state.checks} · ${state.K} traffic queries · ${size(t.up + t.down)}` : 'trip open'} · next check in ${left} s`;
+}
+setInterval(renderSchedule, 250);
 
 function renderServer() {
   $('grid').classList.toggle('is-on', !state.balanced);
   $('balanced').classList.toggle('is-on', state.balanced);
-  if (!ready) return;
-  const t = state.trip, N = part.cells.length;
-  const hint = server.roads.db.hint.byteLength + server.traffic.db.hint.byteLength;
-  $('db').textContent = `${N} records · every response padded to the largest, ${server.recordBytes.toLocaleString()} B`
-    + ` (median record ${server.medianBytes.toLocaleString()} B) · one-time hint ${(hint / 1e6).toFixed(1)} MB`
-    + (state.buildMs ? `, built in ${(state.buildMs / 1000).toFixed(1)} s` : '');
-  $('queries').innerHTML = !t ? '<p class="quiet">No queries yet.</p>' : t.queries.map((q, i) =>
-    `<div class="query"><span>q${i + 1}</span><canvas class="noise" width="${N}" height="1"></canvas></div>`).join('');
-  // One pixel per record: the server sees N values of noise and nothing else.
-  t?.queries.forEach((q, i) => {
-    const canvas = $('queries').children[i].querySelector('canvas'), ctx = canvas.getContext('2d');
-    const image = ctx.createImageData(N, 1);
-    q.view.forEach((b, j) => {
-      const secret = state.reveal && j === q.secret, k = 4 * j, l = 140 + b * .4;
-      image.data.set(secret ? [140, 21, 21, 255] : [l, l + 3, l - 3, 255], k);
-    });
-    ctx.putImageData(image, 0, 0);
-  });
-  const up = server.log.reduce((a, q) => a + q.up, 0), down = server.log.reduce((a, q) => a + q.down, 0);
-  $('totals').textContent = `${server.log.length} queries answered · ${(up / 1024).toFixed(0)} KiB up · ${(down / 1024).toFixed(0)} KiB down`;
-
-  const c = server.cost, max = Math.max(c.rebuild, 1);
+  const db = state.db;
+  $('db').textContent = !db ? '' : `${db.count} records · every response padded to the largest, ${db.recordBytes.toLocaleString()} B`
+    + ` (median record ${db.medianBytes.toLocaleString()} B) · hint ${db.hintFrom === 'cache' ? 'kept from the last visit' : `built in ${(db.buildMs / 1000).toFixed(1)} s`}`;
+  const c = state.cost ?? { incremental: 0, rebuild: 0 }, max = Math.max(c.rebuild, 1);
   $('bar-inc').style.width = `${(100 * c.incremental) / max}%`;
   $('bar-full').style.width = `${(100 * c.rebuild) / max}%`;
   $('num-inc').textContent = c.incremental;
   $('num-full').textContent = c.rebuild;
   $('update-note').textContent = state.note || 'No traffic updates yet.';
-  renderSchedule();
+  renderQueries();
 }
 
-function render() {
-  renderMap();
-  renderServer();
+// While driving: one column per traffic period, one square per query. Every column looks
+// the same to the server; with the secret shown, real queries and dummies differ.
+function renderTicks() {
+  const dr = state.drive, box = $('ticks');
+  $('driving').hidden = !dr?.ticks;
+  if (!dr?.ticks) return;
+  const cell = 6, cols = Math.max(1, Math.floor(box.clientWidth / cell)), bands = Math.ceil(Math.max(1, dr.ticks.length) / cols);
+  const dpr = devicePixelRatio || 1, band = (dr.K + 2) * cell;
+  Object.assign(box, { width: cols * cell * dpr, height: bands * band * dpr });
+  box.style.height = `${bands * band}px`;
+  const c = box.getContext('2d');
+  c.scale(dpr, dpr);
+  dr.ticks.forEach((tick, i) => {
+    const x = (i % cols) * cell, y = Math.floor(i / cols) * band;
+    for (let q = 0; q < tick.queries; q++) {
+      c.fillStyle = !state.reveal ? '#8d968a' : q < tick.real ? '#8c1515' : '#cfd3c8';
+      c.fillRect(x, y + (q + 1) * cell, cell - 1, cell - 1);
+    }
+    if (state.reveal && tick.rerouted) { c.fillStyle = '#c9a24a'; c.fillRect(x, y, cell - 1, cell - 2); }
+  });
 }
 
-// Drivers near [x, y] report a crawl; the server slows every road within the radius.
-function reportSlowdown([x, y]) {
-  if (!ready) return;
-  // Distance to the segment, not its midpoint: bridges and highways are long segments.
-  const ids = graph.edges.filter(e => {
-    const [[ax, ay], [bx, by]] = [graph.nodes[e.u], graph.nodes[e.v]], dx = bx - ax, dy = by - ay;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-    return Math.hypot(ax + t * dx - x, ay + t * dy - y) < SLOWDOWN_RADIUS;
-  }).map(e => e.id);
-  if (!ids.length) return;
-  const dirty = server.setWeights(ids, 6);
-  state.note = `Slowdown on ${ids.length} road segments: rewrote traffic records ${dirty.join(', ')} (${dirty.length} of ${part.cells.length}).`
-    + (state.trip ? ' The client sees it at its next scheduled traffic check, which looks like every other check.' : '');
+// ---- messages from the engine --------------------------------------------------------------
+
+const handlers = {
+  progress(m) {
+    state.status = m.stage === 'map' ? `loading the map · ${(m.got / 1e6).toFixed(1)}${m.total > m.got ? ` of ${(m.total / 1e6).toFixed(1)}` : ''} MB`
+      : m.stage === 'partition' ? 'cutting the map into cells…'
+      : `building the SimplePIR hint · ${Math.round(100 * m.done)}% of ${(m.ops / 1e9).toFixed(1)} billion multiply-adds`;
+    $('progress').style.width = `${m.stage === 'map' ? 30 * (m.total ? Math.min(1, m.got / m.total) : .5) : m.stage === 'partition' ? 35 : 35 + 65 * m.done}%`;
+    renderReadout();
+  },
+  async meta(m) {
+    map = m;
+    view = [0, 0, m.width, m.height];
+    streets.postMessage({ type: 'map', width: m.width, height: m.height });
+    $('place').textContent = m.name ? `· ${m.name} · ${m.width / 1000} × ${m.height / 1000} km` : '· synthetic city';
+    await placesLoaded;
+    $('labels').innerHTML = places.map(([name, x, y]) => `<g data-at="${x} ${y}"><circle r="2.5"/><text x="5" y="3.5" font-size="10">${name}</text></g>`).join('');
+    $('place-list').innerHTML = places.map(([name]) => `<option value="${name}">`).join('');
+    // A shared link (?from=…&to=…) names landmarks or map coordinates.
+    for (const [key, name] of [['o', 'from'], ['d', 'to']]) state[key] ??= locate(url.get(name));
+    showEnds();
+    renderTrip();
+    // Relief is shaded in a worker (terrain.js) and handed to the one that draws the map.
+    const meta = m.name && await terrainLoaded;
+    if (!meta) return;
+    const worker = new Worker('terrain.js', { type: 'module' });
+    worker.onmessage = async ({ data: blob }) => {
+      const bitmap = await createImageBitmap(blob);
+      worker.terminate();
+      redraw({ type: 'relief', bitmap }, [bitmap]);
+    };
+    worker.postMessage({ meta, width: m.width });
+  },
+  streets(m) { redraw(m, m.layers.flatMap(l => [l.xy.buffer, l.start.buffer, l.items.buffer])); },
+  ready(m) {
+    Object.assign(state, { ready: true, db: m, balanced: m.balanced, queries: [], plan: null, trip: null, drive: null, spent: 0 });
+    rects = m.rects;
+    $('progress').style.width = '0';
+    redraw({ type: 'cells', rects });
+    renderTicks();
+    renderServer();
+    renderTrip();
+    plan();
+  },
+  plan(m) {
+    if (m.id !== state.pending) return;
+    state.plan = m.cells;
+    renderTrip();
+  },
+  query(m) {
+    if (m.id !== state.pending) return;
+    state.queries.push(m);
+    state.spent += m.up + m.down;
+    if (m.view) drawQuery(m, state.queries.filter(q => q.db === m.db).length - 1);
+    if (m.db === 'roads') $('fetched').children[state.queries.filter(q => q.db === 'roads').length - 1]?.setAttribute('class', 'cell is-fetched');
+    renderCost();
+  },
+  trip(m) {
+    if (m.id !== state.pending) return;
+    if (m.check) {
+      // A scheduled check: K fresh traffic queries replace the old rows; the roads stay.
+      state.queries = [...state.queries.filter(q => q.db !== 'traffic'), ...m.views.map(view => ({ db: 'traffic', view, up: 0, down: 0 }))];
+      state.spent += m.up + m.down;
+      state.checks = m.check;
+    } else Object.assign(state, { checks: 0, start: m.up + m.down });
+    Object.assign(state, { trip: m, plan: null, waiting: false, nextCheck: performance.now() + state.db.checkMs });
+    state.drive = m.driving ? { K: state.drive.K, ticks: [], path: m.route, at: [m.route[0], m.route[1]], elapsed: 0, arrived: false } : null;
+    renderTicks();
+    renderQueries();
+    renderTrip();
+  },
+  traffic(m) {
+    state.cost = m.cost;
+    state.note = (m.cleared ? `Traffic cleared: rewrote ${m.dirty} of ${m.count} traffic records.` : `Slowdown on ${m.segments} road segments: rewrote ${m.dirty} of ${m.count} traffic records.`)
+      + (state.trip ? ' The client sees it at its next scheduled check, which looks like every other check.' : '');
+    let d = '';
+    for (let i = 0; i < m.jam.length; i += 4) d += `M${m.jam[i]} ${m.jam[i + 1]}L${m.jam[i + 2]} ${m.jam[i + 3]}`;
+    $('jam').setAttribute('d', d);
+    renderServer();
+  },
+  tick(m) {
+    const dr = state.drive;
+    if (!dr) return;
+    dr.ticks.push(m);
+    state.spent += m.bytes;
+    Object.assign(dr, { path: m.path, elapsed: m.elapsed, arrived: m.arrived });
+    if (m.rerouted) { $('ride').classList.remove('flash'); void $('ride').getBBox(); $('ride').classList.add('flash'); }
+    animateCar(m.travelled);
+    renderTicks();
+    renderCost();
+    renderTrip();
+  },
+};
+
+// Move the car along the stretch of road it covered in the last period.
+function animateCar(xy) {
+  if (xy.length < 4) return;
+  const lengths = [0];
+  for (let i = 2; i < xy.length; i += 2) lengths.push(lengths.at(-1) + Math.hypot(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1]));
+  const started = performance.now(), dr = state.drive;
+  const step = now => {
+    if (state.drive !== dr) return;
+    const f = Math.min(1, (now - started) / TICK_MS), want = f * lengths.at(-1);
+    let i = 1;
+    while (i < lengths.length - 1 && lengths[i] < want) i++;
+    const k = (want - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
+    dr.at = [xy[2 * i - 2] + k * (xy[2 * i] - xy[2 * i - 2]), xy[2 * i - 1] + k * (xy[2 * i + 1] - xy[2 * i - 1])];
+    const car = $('pins').querySelector('.car')?.parentNode;
+    if (car) { car.dataset.at = dr.at.join(' '); car.setAttribute('transform', `translate(${car.dataset.at}) scale(${view[2] / 1000})`); }
+    if (f < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
+
+// ---- trips ---------------------------------------------------------------------------------
+
+// Ask the engine for a trip (or a drive) between the current origin and destination.
+function plan(driving = false) {
+  if (!state.ready || !state.o || !state.d) return;
+  Object.assign(state, { queries: [], plan: null, spent: 0, waiting: true, drive: driving ? { K: Math.min(8, state.K) } : null });
+  engine.postMessage({ type: driving ? 'drive' : 'trip', id: ++state.pending, o: state.o, d: state.d, K: state.K, trafficK: Math.min(8, state.K) });
+  renderTicks();
+  renderQueries();
+  renderTrip();
+}
+
+// A landmark name, or "x,y" in map meters.
+function locate(text) {
+  const hit = places.find(([name]) => name === text?.trim().toLowerCase());
+  if (hit) return [hit[1], hit[2]];
+  const xy = text?.split(',').map(Number);
+  return xy?.length === 2 && xy.every(Number.isFinite) ? xy : null;
+}
+
+// Keep the from / to boxes and the address bar in step with the two points.
+function showEnds() {
+  for (const [key, name] of [['o', 'from'], ['d', 'to']]) {
+    const p = state[key], landmark = p && places.find(([, x, y]) => x === p[0] && y === p[1]);
+    $(name).value = landmark ? landmark[0] : '';
+    if (p) url.set(name, landmark ? landmark[0] : p.map(Math.round).join(',')); else url.delete(name);
+  }
+  if (state.K === MAP.K) url.delete('k'); else url.set('k', state.K);
+  history.replaceState(null, '', `?${url}`);
+}
+
+// New end points: the old trip is over, including its scheduled checks.
+function setEnds(o, d) {
+  engine.postMessage({ type: 'stop' });
+  Object.assign(state, { o, d, plan: null, trip: null, drive: null, queries: [], spent: 0, pending: state.pending + 1, waiting: false });
+  showEnds();
+  renderTicks();
+  renderQueries();
+  renderTrip();
+  plan();
+}
+
+// ---- input ---------------------------------------------------------------------------------
 
 const toMap = event => {
   const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
   return [p.x, p.y];
 };
+const clampView = ([x, y, w, h]) => [Math.min(Math.max(x, 0), map.width - w), Math.min(Math.max(y, 0), map.height - h), w, h];
 
 // Zoom about a map point, clamped between the whole map and about half a kilometer.
-function zoomAt([x, y], factor) {
-  const width = Math.min(graph.width, Math.max(Math.min(graph.width / 64, 500), view[2] / factor));
-  const k = width / view[2];
-  view = clampView([x - (x - view[0]) * k, y - (y - view[1]) * k, width, view[3] * k]);
-  renderMap();
-}
-
-function clampView([x, y, w, h]) {
-  return [Math.min(Math.max(x, 0), graph.width - w), Math.min(Math.max(y, 0), graph.height - h), w, h];
+function zoomAt([x, y], factor, from = view) {
+  const width = Math.min(map.width, Math.max(Math.min(map.width / 64, 500), from[2] / factor)), k = width / from[2];
+  view = clampView([x - (x - from[0]) * k, y - (y - from[1]) * k, width, from[3] * k]);
+  repaint();
 }
 
 svg.addEventListener('wheel', event => {
   event.preventDefault();
-  zoomAt(toMap(event), Math.exp(-event.deltaY * 0.002));
+  if (view) zoomAt(toMap(event), Math.exp(-event.deltaY * 0.002));
 }, { passive: false });
 
-// A press that moves more than a few pixels is a pan; otherwise it's a click on the map.
+// One finger pans, two fingers pinch. A press that barely moves is a click on the map.
+const fingers = new Map();
 let press = null;
 svg.addEventListener('pointerdown', event => {
-  press = { x: event.clientX, y: event.clientY, view: [...view], moved: false, scale: view[2] / svg.clientWidth };
+  if (!view) return;
+  fingers.set(event.pointerId, event);
   svg.setPointerCapture(event.pointerId);
+  const [a, b] = [...fingers.values()];
+  press = b
+    ? { pinch: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), at: toMap({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }), view: [...view], moved: true }
+    : { x: event.clientX, y: event.clientY, view: [...view], moved: false, scale: view[2] / svg.clientWidth };
 });
 svg.addEventListener('pointermove', event => {
-  if (!press) return;
+  if (!press || !fingers.has(event.pointerId)) return;
+  fingers.set(event.pointerId, event);
+  const [a, b] = [...fingers.values()];
+  if (press.pinch) return b && zoomAt(press.at, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / press.pinch, press.view);
   const dx = event.clientX - press.x, dy = event.clientY - press.y;
   if (!press.moved && Math.hypot(dx, dy) < 4) return;
   press.moved = true;
   const [x, y, w, h] = press.view;
   view = clampView([x - dx * press.scale, y - dy * press.scale, w, h]);
-  svg.setAttribute('viewBox', view.join(' '));
-  requestDraw();
+  repaint();
 });
-svg.addEventListener('pointerup', event => {
-  const wasClick = press && !press.moved;
+// The end points can be chosen while the database is still building; the trip starts
+// as soon as it is ready.
+const release = event => {
+  fingers.delete(event.pointerId);
+  const wasClick = press && !press.moved && event.type === 'pointerup';
   press = null;
-  if (!wasClick || !ready) return;
+  if (!wasClick) return;
   const point = toMap(event);
-  if (state.mode === 'traffic') reportSlowdown(point);
-  else if (!state.o || state.d) Object.assign(state, { o: point, d: null, trip: null, oracle: null });
-  else { state.d = point; trip(); }
-  render();
-});
+  if (state.mode === 'traffic') engine.postMessage({ type: 'slow', point, radius: 15 * map.width / 1000 });
+  else if (!state.o || state.d) setEnds(point, null);
+  else setEnds(state.o, point);
+};
+svg.addEventListener('pointerup', release);
+svg.addEventListener('pointercancel', release);
 
-$('zoom-in').onclick = () => zoomAt([view[0] + view[2] / 2, view[1] + view[3] / 2], 2);
-$('zoom-out').onclick = () => zoomAt([view[0] + view[2] / 2, view[1] + view[3] / 2], .5);
-$('zoom-reset').onclick = () => { view = [...home]; renderMap(); };
+const center = () => [view[0] + view[2] / 2, view[1] + view[3] / 2];
+$('zoom-in').onclick = () => view && zoomAt(center(), 2);
+$('zoom-out').onclick = () => view && zoomAt(center(), .5);
+$('zoom-reset').onclick = () => { if (map) { view = [0, 0, map.width, map.height]; repaint(); } };
 
+// K follows the slider as it moves; the trip is fetched again when it is released.
 $('k').value = state.K;
 $('k-value').textContent = state.K;
-$('k').addEventListener('input', event => {
-  state.K = +event.target.value;
-  $('k-value').textContent = state.K;
-  trip();
-  render();
-});
+$('k').addEventListener('input', event => { state.K = +event.target.value; $('k-value').textContent = state.K; });
+$('k').addEventListener('change', () => { showEnds(); plan(); });
 
-$('reveal').addEventListener('change', event => {
-  state.reveal = event.target.checked;
-  renderServer();
-});
+$('reveal').addEventListener('change', event => { state.reveal = event.target.checked; renderQueries(); renderTicks(); });
 
 for (const [id, mode] of [['mode-route', 'route'], ['mode-report', 'traffic']])
-  $(id).addEventListener('click', () => { state.mode = mode; renderMap(); });
+  $(id).addEventListener('click', () => { state.mode = mode; renderReadout(); });
+// Drive the route, or stop driving and go back to an open trip.
+$('drive').addEventListener('click', () => plan(!(state.drive && !state.drive.arrived)));
+$('clear').addEventListener('click', () => engine.postMessage({ type: 'clear' }));
 
 for (const [id, balanced] of [['grid', false], ['balanced', true]])
-  $(id).addEventListener('click', async () => {
-    if (state.balanced === balanced || !ready) return;
-    state.balanced = balanced;
-    state.note = '';
+  $(id).addEventListener('click', () => {
+    if (state.balanced === balanced || !state.ready) return;
+    Object.assign(state, { balanced, ready: false, note: '', cost: null, plan: null, trip: null, drive: null, queries: [], spent: 0 });
+    rects = null;
+    redraw({ type: 'cells', rects });
+    engine.postMessage({ type: 'partition', balanced });
     renderServer();
-    await repartition();
-    render();
+    renderTrip();
   });
-
-$('clear').addEventListener('click', () => {
-  if (!ready) return;
-  const ids = graph.edges.filter(e => e.weight !== e.base).map(e => e.id);
-  if (!ids.length) return;
-  const dirty = server.setWeights(ids, 1);
-  state.note = `Traffic cleared: rewrote ${dirty.length} of ${part.cells.length} records.`
-    + (state.trip ? ' The client sees it at its next scheduled traffic check.' : '');
-  render();
-});
 
 // From / to: type or pick a landmark instead of clicking.
-$('place-list').innerHTML = (places ?? []).map(([name]) => `<option value="${name}">`).join('');
 for (const [id, key] of [['from', 'o'], ['to', 'd']])
   $(id).addEventListener('change', event => {
-    const hit = (places ?? []).find(([name]) => name === event.target.value.trim().toLowerCase());
-    if (!hit) return;
-    state[key] = [hit[1], hit[2]];
-    if (key === 'o') Object.assign(state, { trip: null, oracle: null });
-    trip();
-    render();
+    const point = locate(event.target.value);
+    if (point) setEnds(key === 'o' ? point : state.o, key === 'd' ? point : state.d);
   });
 
-// Footnotes are collapsed; following a footnote mark opens them first.
+for (const a of document.querySelectorAll('[data-map]')) a.classList.toggle('is-on', a.dataset.map === mapName);
+
 document.addEventListener('click', event => {
+  // Footnotes are collapsed; following a footnote mark opens them first.
   if (event.target.closest('a[href^="#fn-"]')) document.querySelector('.notes').open = true;
+  // The "i" on a box opens a note on how to read it. A figure opens large with its
+  // explanation underneath. Both close on the × or on a click outside the text.
+  const info = event.target.closest('[data-info]'), figure = event.target.closest('[data-figure]');
+  if (event.target.matches('dialog, .close') || event.target.closest('#figure')) event.target.closest('dialog').close();
+  else if (info) {
+    $('note').lastElementChild.innerHTML = $(`note-${info.dataset.info}`).innerHTML;
+    $('note').showModal();
+  } else if (figure) {
+    $('figure').querySelector('img').src = figure.querySelector('img').src;
+    $('figure').querySelector('figcaption').innerHTML = figure.querySelector('template').innerHTML;
+    $('figure').showModal();
+  }
 });
 
-// Let the streets paint before building the server's database.
-render();
-await repartition();
-render();
+renderReadout();
+renderServer();

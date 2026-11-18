@@ -7,7 +7,7 @@ python3 -m http.server 8000     # from the repo root, then open http://localhost
 node --test test/               # PIR and protocol tests (Node 20+)
 ```
 
-The demo opens on the Bay Area (San Francisco to San Jose, 60 × 60 km, 242k road segments, 1024 cells); `?map=stanford` or the header link switches to the original 30 km Stanford / Palo Alto map. Pick a landmark in the from / to boxes or click the map. The SimplePIR hint (5 billion multiply-adds for the Bay Area) is computed in parallel Web Workers when the page opens: 1–2 s on an M-series MacBook (longer when the tab is in the background). If the browser keeps an old copy of the scripts after an edit, hard-reload or serve with caching off.
+The demo opens on the Bay Area (San Francisco to San Jose, 60 × 60 km, 242k road segments, 1024 cells); `?map=stanford` or the switch in the header gives the original 30 km Stanford / Palo Alto map. Pick a landmark in the from / to boxes or click the map; `?from=…&to=…&k=…` links restore a trip. The page never waits on the protocol: `demo/engine.js` runs it in a worker and `demo/streets.js` draws the street map in another. The roads hint (5 billion multiply-adds for the Bay Area) is built across more workers on the first visit and kept in IndexedDB for later ones. If the browser keeps an old copy of the scripts after an edit, hard-reload or serve with caching off.
 
 ## Evaluation
 
@@ -37,11 +37,12 @@ cd Reversible_Subgraph_Embedding/src
 
 | folder | what it holds | rule |
 |---|---|---|
-| `protocol/` | **Security.** `simplepir.js`: single-server LWE PIR with incremental hint patches. `xorpir.js`: two-server XOR PIR. `codec.js`: binary record formats. `navigation.js`: the Roads DB (static geometry, SimplePIR by default) and Traffic DB (one byte per road, also SimplePIR by default, so one server suffices; two-server XOR PIR optional), and the client's K-cell trip. `schedule.js`: the fixed traffic-query schedule while driving. `graph.js`: partitioning and Dijkstra. | All privacy decisions live here. No DOM, no drawing. |
+| `protocol/` | **Security.** `simplepir.js`: single-server LWE PIR with incremental hint patches. `xorpir.js`: two-server XOR PIR. `codec.js`: binary record formats. `navigation.js`: the Roads DB (static geometry, SimplePIR by default) and Traffic DB (one byte per road, also SimplePIR by default, so one server suffices; two-server XOR PIR optional), and the client's K-cell trip. `schedule.js`: the fixed traffic-query schedule while driving. `graph.js`: partitioning, Dijkstra, and `router` (repeated shortest paths over the whole graph, for ground truth). | All privacy decisions live here. No DOM, no drawing. |
 | `eval/` | **Evaluation.** Benchmarks and simulations; CSVs and figures in `eval/results/`. | Measures through the protocol; the true graph is used only as ground truth. |
-| `test/` | `node --test test/`: PIR correctness, hint patch = rebuild, constant server view per trip and per tick. | |
+| `test/` | `node --test test/`: PIR correctness, hint patch = rebuild, constant server view per trip and per tick, and `traffic.test.js`: after any sequence of slowdowns and clears the client holds exactly the server's weights. | |
 | `data/` | **Map data.** `prepare_map.py` downloads OSM roads (Overpass, or a local Geofabrik `.osm.pbf` with `--pbf`), landmarks, and terrain tiles. Stanford: `graph.json`, `places.json`, `terrain.json`. Bay Area: `bayarea.json`, `places_bayarea.json`, `terrain_bayarea.json`. Tiles for both in `terrain/`. `synthetic.js` is the fallback city. | Plain data in, plain data out. |
-| `demo/` | **UI.** `index.html`, `style.css`, `main.js` (map, input, readouts; streets and relief on a canvas, culled by a bucket grid), `hint-worker.js` (computes rows of the SimplePIR hint in parallel), `terrain.js` (relief shading), `handwriting.js` with `handwrite.py` and `hw/` (optional handwritten headings). | Reads `Server.log` for "the server's view" and never reaches around the protocol. |
+| `demo/` | **UI.** `index.html`, `style.css`, `main.js` (input, readouts, and the SVG overlay), `engine.js` (worker: plays the server and the client through the public protocol API, scheduled traffic checks, drives), `streets.js` (worker: draws relief, streets, and cell boundaries to a bitmap), `hint-worker.js` (computes rows of the SimplePIR hint in parallel), `terrain.js` (relief shading), `handwriting.js` with `handwrite.py` and `hw/` (optional handwritten headings). | Shows only what `Server.log` recorded as "the server's view" and never reaches around the protocol. |
+| `agniv/` | **Exploratory.** One-question experiments and their results; start with `agniv/questions.md`. | Not production quality. Reads `protocol/` and `eval/common.js`, changes neither. |
 
 ## Contracts
 
