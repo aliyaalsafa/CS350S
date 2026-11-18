@@ -34,6 +34,7 @@ const terrainLoaded = load(MAP.files[2]);
 // arrives. The SVG on top holds what changes: fetched cells, routes, traffic, markers.
 
 const svg = $('map'), canvas = $('streets'), picture = canvas.getContext('bitmaprenderer');
+const wrap = svg.parentNode; // the map's box on the page; sizes are read from it, since not every browser reports an SVG's
 svg.innerHTML = `<g id="fetched"></g><g id="numbers"></g><path id="jam" class="jam"/><path id="best" class="oracle"/><path id="ride" class="ride"/>
   <g id="labels" class="places"></g><g id="pins"></g>`;
 const MARGIN = .25;
@@ -43,14 +44,14 @@ let shown = null, version = 0, drawing = false, frame = 0, idle = 0, painted = '
 const current = () => shown && shown.version === version && shown.W === width() && Math.abs(shown.rect[2] - view[2] * (1 + 2 * MARGIN)) < 1e-6 * view[2]
   && view[0] >= shown.rect[0] && view[1] >= shown.rect[1] && view[0] + view[2] <= shown.rect[0] + shown.rect[2] && view[1] + view[3] <= shown.rect[1] + shown.rect[3];
 
-const width = () => Math.round(svg.clientWidth * (1 + 2 * MARGIN) * (devicePixelRatio || 1)); // of the picture, in pixels
+const width = () => Math.round(wrap.clientWidth * (1 + 2 * MARGIN) * (devicePixelRatio || 1)); // of the picture, in pixels
 
 function draw() {
-  if (drawing || !view || !svg.clientWidth) return;
+  if (drawing || !view || !wrap.clientWidth) return;
   drawing = true;
   const dpr = devicePixelRatio || 1, grow = 1 + 2 * MARGIN;
   streets.postMessage({
-    type: 'draw', version, dpr, W: width(), H: Math.round(svg.clientHeight * grow * dpr),
+    type: 'draw', version, dpr, W: width(), H: Math.round(wrap.clientHeight * grow * dpr),
     rect: [view[0] - view[2] * MARGIN, view[1] - view[3] * MARGIN, view[2] * grow, view[3] * grow],
   });
 }
@@ -72,7 +73,7 @@ function redraw(message, transfer) {
 // Put the picture where the view says it belongs.
 function place() {
   if (!shown) return;
-  const k = svg.clientWidth / view[2], [x, y, w] = shown.rect;
+  const k = wrap.clientWidth / view[2], [x, y, w] = shown.rect;
   canvas.style.transform = `translate(${(x - view[0]) * k}px, ${(y - view[1]) * k}px) scale(${w / (view[2] * (1 + 2 * MARGIN))})`;
 }
 
@@ -91,12 +92,12 @@ function paint() {
   idle = setTimeout(settle, 160);
 }
 const repaint = () => { frame ||= requestAnimationFrame(paint); };
-new ResizeObserver(repaint).observe(svg);
+new ResizeObserver(repaint).observe(wrap);
 
 // Once the view rests: landmark names that don't collide, and record numbers on the cells
 // wide enough to hold one.
 function settle() {
-  const pixels = svg.clientWidth / view[2], s = view[2] / 1000, taken = [];
+  const pixels = wrap.clientWidth / view[2], s = view[2] / 1000, taken = [];
   for (const g of $('labels').children) {
     const [x, y] = g.dataset.at.split(' ').map(Number), name = g.lastChild;
     const box = [(x - view[0]) * pixels, (y - view[1]) * pixels - 7];
@@ -414,7 +415,7 @@ svg.addEventListener('pointerdown', event => {
   const [a, b] = [...fingers.values()];
   press = b
     ? { pinch: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), at: toMap({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }), view: [...view], moved: true }
-    : { x: event.clientX, y: event.clientY, view: [...view], moved: false, scale: view[2] / svg.clientWidth };
+    : { x: event.clientX, y: event.clientY, view: [...view], moved: false, scale: view[2] / wrap.clientWidth };
 });
 svg.addEventListener('pointermove', event => {
   if (!press || !fingers.has(event.pointerId)) return;
