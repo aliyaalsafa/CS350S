@@ -1,0 +1,5 @@
+design,ticksPerDrive,serverCoreMsPerDrive,egressBytesPerDrive,oneTimeEgressBytes,drivesPerCoreSecond,usdComputePerMillionDrives,usdEgressPerMillionDrives,usdOneTimeEgressPerMillionClients
+simplepir_simplepir,60,765.838,1024503,21596302,1.30576,8.50931,92.2053,1943.67
+simplepir_xor,60,857.985,668375,20125838,1.16552,9.53317,60.1538,1811.33
+xor_xor,60,906.514,514295,403598,1.10313,10.0724,46.2865,36.3238
+download_all,60,0,16409,2696660,Infinity,0,1.47681,242.699

@@ -1,7 +1,7 @@
 // End-to-end protocol tests on the synthetic city.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { build, partition, dijkstra } from '../protocol/graph.js';
+import { build, partition, dijkstra, router } from '../protocol/graph.js';
 import { Server, Client } from '../protocol/navigation.js';
 import { Drive } from '../protocol/schedule.js';
 import { syntheticCity } from '../data/synthetic.js';
@@ -113,4 +113,17 @@ test('the default server needs only one server: no store uses two-server PIR', (
   const graph = fresh(), part = partition(graph, 16, true), server = new Server(graph, part);
   assert.equal(server.roads.scheme, 'simplepir');
   assert.equal(server.traffic.scheme, 'simplepir');
+});
+
+test('router gives the same shortest paths as dijkstra, and follows live weights', () => {
+  const graph = fresh(), find = router(graph), part = partition(graph, 16, true), server = new Server(graph, part, { roads: 'xor' });
+  for (const [s, t] of [[0, graph.nodes.length - 1], [5, 200], [17, 17]]) {
+    assert.ok(Math.abs(find(s, t).cost - oracle(graph, s, t).cost) < 1e-9);
+  }
+  const before = find(0, graph.nodes.length - 1);
+  const on = new Set(before.path.slice(3, 12));
+  server.setWeights(graph.edges.filter(e => on.has(e.u) && on.has(e.v)).map(e => e.id), 10);
+  const after = find(0, graph.nodes.length - 1);
+  assert.ok(after.cost > before.cost);
+  assert.ok(Math.abs(after.cost - oracle(graph, 0, graph.nodes.length - 1).cost) < 1e-9);
 });

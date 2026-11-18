@@ -1,0 +1,2 @@
+cells,roadsRecordBytes,trafficRecordBytes,K,serverSetupMs,spQuery,spAnswer,spDecode,spTrafficQuery,spTrafficAnswer,spTrafficDecode,xorRoadsAnswer,xorTrafficAnswer,backboneTraffic,route,inProcessTrip,hintBytes,trafficHintBytes
+1024,4815,359,16,11904,2.98175,11.4255,11.5345,3.19283,0.877288,0.880791,7.22928,0.531534,2.42451,119.291,631.18,19722240,1470464

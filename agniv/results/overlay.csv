@@ -1,0 +1,5 @@
+cells,boundaryNodes,boundaryPerCellMedian,boundaryPerCellMax,crossingRoads,cliqueEntries,topologyBytes,weightBytes,weightBytesGzip,buildMs,exactTrips,worstError,routeMsMedian,routeCellsMedian,routeCellsP90,newCellsPerTickP50,newCellsPerTickP99,newCellsPerTickMax,incidentDirtyCells,incidentRecomputeMs,incidentChangedEntries,incidentDeltaBytes
+64,7138,111,194,4035,420278,64867,1681112,1049641,9690.91,1,2.51643e-8,28.8691,7,11,0,1,2,1,160.419,760,6080
+256,15877,65,101,9051,518010,144967,2072040,1231844,4394.44,1,2.24694e-8,29.144,14,21,0,2,2,1,24.1182,487,3896
+1024,33108,33,67,19278,556744,305934,2226976,1171923,1732.39,1,1.40193e-8,39.3847,28,43,0,2,3,2,3.53504,205,1655
+4096,66130,16,31,40038,539932,624862,2159728,1029925,743.856,1,1.19195e-8,55.0269,55,88,1,3,4,4,0.69558,74,637

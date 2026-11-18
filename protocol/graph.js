@@ -28,7 +28,7 @@ export function partition(graph, count, balanced) {
     const [x0, y0, x1, y1] = rect, axis = x1 - x0 >= y1 - y0 ? 0 : 1;
     let cut = axis ? (y0 + y1) / 2 : (x0 + x1) / 2;
     const c = coord[axis];
-    if (balanced && ids.length) cut = c[ids.sort((a, b) => c[a] - c[b])[ids.length >> 1]];
+    if (balanced && ids.length) cut = kth(Float64Array.from(ids, id => c[id]), ids.length >> 1);
     // Roads that cross the map edge are kept whole, so a few nodes lie outside it; keep the
     // cut inside this rectangle so every cell stays a valid rectangle.
     cut = axis ? Math.min(Math.max(cut, y0), y1) : Math.min(Math.max(cut, x0), x1);
@@ -48,6 +48,21 @@ export function partition(graph, count, balanced) {
     cells[nodeCell[e.v]].edges.add(e.id);
   }
   return { cells, nodeCell, cellAt };
+}
+
+// The k-th smallest value of `v` by quickselect (reorders `v`). Finding a median this way
+// is linear, where sorting 200k nodes at every level of the split took over a second.
+function kth(v, k) {
+  for (let lo = 0, hi = v.length - 1; ;) {
+    const pivot = v[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (v[i] < pivot) i++;
+      while (v[j] > pivot) j--;
+      if (i <= j) { const t = v[i]; v[i++] = v[j]; v[j--] = t; }
+    }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else return v[k];
+  }
 }
 
 // Undirected Dijkstra over a plain edge list [{ u, v, w }].
@@ -76,6 +91,37 @@ export function dijkstra(edges, s, t) {
   const path = [t];
   while (path[0] !== s) path.unshift(prev.get(path[0]));
   return { cost: dist.get(t), path };
+}
+
+// Shortest paths over a whole graph from build(), using its live edge weights. The
+// adjacency is built once, so repeated searches (ground truth in the demo and the
+// evaluation) cost only the search itself.
+export function router(graph) {
+  const adj = graph.nodes.map(() => []);
+  for (const e of graph.edges) { adj[e.u].push(e); adj[e.v].push(e); }
+  const dist = new Float64Array(adj.length), prev = new Int32Array(adj.length);
+  return (s, t) => {
+    dist.fill(Infinity);
+    dist[s] = 0;
+    const heap = [[0, s]];
+    while (heap.length) {
+      const [d, n] = pop(heap);
+      if (d > dist[n]) continue;
+      if (n === t) break;
+      for (const e of adj[n]) {
+        const m = e.u === n ? e.v : e.u;
+        if (d + e.weight < dist[m]) {
+          dist[m] = d + e.weight;
+          prev[m] = n;
+          push(heap, [d + e.weight, m]);
+        }
+      }
+    }
+    if (dist[t] === Infinity) return null;
+    const path = [t];
+    while (path[0] !== s) path.unshift(prev[path[0]]);
+    return { cost: dist[t], path };
+  };
 }
 
 function push(heap, item) {

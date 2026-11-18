@@ -1,0 +1,298 @@
+# Questions a reader will ask
+
+Short answers, each with the measurement behind it. Everything is on the Bay Area map
+(60 km square, 202k intersections, 242k road segments, 1,024 balanced cells) unless
+stated. Numbers come from the CSVs in `agniv/results/`; the script that makes each one is
+named in brackets. Compute times are from a laptop in power-saver mode (about 1.3 GHz)
+and are 3 to 4 times slower than a normal machine; byte counts are exact.
+
+Where an answer is an argument and not a measurement, it says so.
+
+## The short version
+
+**Two things we were missing.**
+
+1. *The map is small and public.* The whole Bay Area road graph is 4.6 MB, 2.7 MB
+   gzipped. The SimplePIR hints a client must download first are 21.9 MB. A client that
+   downloads the map and then listens to a traffic broadcast reveals nothing at all. When
+   traffic is sparse it uses fewer bytes per drive than every PIR configuration we
+   measured, and fewer in total than the default from the first drive. PIR starts to pay
+   only when the data is too large to download or changes too fast to broadcast.
+   [`amortize.js`; `scale.csv` from `e2e.js`]
+2. *Nobody has said where traffic comes from.* Live traffic is built from drivers'
+   phones reporting their positions. Our clients hide their positions. The demo's
+   "report slowdown" button stands in for a data source the protocol does not have.
+   This needs private aggregation, and we have not designed it. (Argument.)
+
+**How this scales.**
+
+- Keep PIR for what cannot be downloaded: per-cell traffic, and road detail once the map
+  is the size of a state or larger.
+- Replace the arterial backbone with an *exact* public overlay (customizable route
+  planning). On 118 trips it routes all of them optimally with 2 private cells at the
+  start; the backbone with 16 cells routes 92% and is optimal on 48%. [`overlay.js`]
+- Stop patching SimplePIR hints for traffic. Every client must receive every patch, so
+  it is a broadcast of all traffic at twice the size. [`traffic_rate.js`]
+
+## Baselines
+
+### Why not just download the map?
+
+At this scale, you should. Client bytes for a median drive (25 minutes, 51 traffic
+periods), with public files gzipped in transit [`amortize.csv`]:
+
+| design | once, up front | per drive |
+|---|---|---|
+| download the map, refresh the traffic vector every period | 2.7 MB | 0.12 MB |
+| SimplePIR roads + SimplePIR traffic (repo default) | 21.6 MB | 2.75 MB |
+| SimplePIR roads + two-server traffic | 20.1 MB | 0.81 MB |
+| two-server roads + two-server traffic | 0.40 MB | 0.60 MB |
+
+The traffic vector compresses to 2.3 kB here because only 1.1% of segments are slowed
+(50 incidents). That is the favourable case for downloading. In the unfavourable case,
+where every segment's speed changes every period and nothing compresses, the refresh is
+242 kB per period and 12.6 MB per drive; the PIR designs then cost 2.3 to 4.4 MB per
+drive and the default overtakes downloading after 3 drives. So the comparison turns on
+how dense and how fast traffic is, not on the road data.
+
+### When does PIR win on the one-time download?
+
+When the map is roughly 16 times this extract or more. SimplePIR's hint grows with the
+square root of the database once records are stacked; the map grows linearly
+[`scale.csv`, an extrapolation from measured throughput, not a run]:
+
+| map size (× Bay Area extract) | hint | gzipped map | server time per query |
+|---|---|---|---|
+| 1 | 19.7 MB | 2.7 MB | 11 ms |
+| 16 | 39 MB | 43 MB | 0.18 s |
+| 256 | 138 MB | 690 MB | 2.9 s |
+
+The US road graph used in routing benchmarks has about 24 million nodes, about 120
+times this extract. At that size a trip's 16 queries cost about 47 core-seconds in this
+JavaScript implementation. A native implementation would be several times faster; it
+would still be seconds per trip.
+
+### Why not send plain queries through Tor or an OHTTP relay?
+
+A relay hides who is asking. A navigation query says where the asker lives and where
+they are going, which identifies them without the network address. Four points of a
+location trace are enough to single out most people (de Montjoye et al., *Unique in the
+Crowd*, 2013). A relay is still worth using underneath PIR, to hide the network address.
+(Argument.)
+
+### Why not a trusted enclave?
+
+It would work and be cheaper. It moves trust to the hardware vendor and to the
+enclave's resistance to side channels, which is a different threat model from the
+proposal's. (Argument.)
+
+## Privacy
+
+### What does relaxing to IP-geolocation granularity buy?
+
+Not what the progress report hoped. Splitting the map into public regions and letting
+the client name its region shrinks the database, but the hint follows the record size,
+not the region size, and the region's own map shrinks faster [`shard.csv`]:
+
+| regions | side | hint | region's whole map | hint ÷ map |
+|---|---|---|---|---|
+| 1 | 60 km | 19.5 MB | 4.6 MB | 4× |
+| 4, same record size | 30 km | 20.1 MB | 1.2 MB | 16× |
+| 16, same record size | 15 km | 23.6 MB | 0.39 MB | 61× |
+| 4, 1,024 cells each | 30 km | 6.3 MB | 1.2 MB | 5× |
+| 16, 1,024 cells each | 15 km | 2.6 MB | 0.39 MB | 7× |
+
+With 15 km regions one trip's queries (347 kB) weigh about as much as the region's map
+(389 kB). Keeping 1,024 cells per region shrinks the hint but makes cells tiny, and the
+K needed for 90% coverage rises into the hundreds. And 61% of 1 to 40 km trips cross a
+30 km region boundary (12% of trips under 10 km), so the region a client names is not
+stable for a trip. Endpoints here are uniform at random, which overstates long trips.
+
+The relaxation does help the server: a query scans one region, not the country.
+
+### Does typing the destination leak it?
+
+Yes, unless search is local. The demo ships 39 landmarks. A real client must turn an
+address into coordinates, and a search service would learn the destination before any
+routing happens. The index has to be downloaded with the region or queried privately.
+Not addressed. (Argument.)
+
+### What does the client draw on the screen?
+
+The demo draws the whole street map because the page plays the server too. A real
+client holds K cells and the backbone. Map tiles for everywhere else are another
+private-retrieval problem, or a download. Not addressed. (Argument.)
+
+### Are the SimplePIR parameters right?
+
+Yes for correctness, with a wide margin. At 1,024 columns the decoding threshold is 160
+standard deviations from the worst-case noise; at 65,536 columns it is 20. On an
+all-255 database, 12,800 decoded bytes had 0 errors and the largest noise was 1.9% of
+the budget [`params.csv`]. The margin is large enough to pack 9 or 10 plaintext bits per
+entry instead of 8, which would shrink the hint by 11 to 20%. Not done.
+
+Secrets used to come from xoshiro128** seeded by the CSPRNG; commit `4f12791` draws
+them from `crypto.getRandomValues` directly.
+
+### What still leaks?
+
+Trip start time and duration; the client's network address; and a trip that finds no
+route fails silently, so the user learns it but the server does not. See
+`docs/design-notes.md`.
+
+## Traffic
+
+### Does a traffic update reach the client correctly?
+
+Yes. `test/traffic.test.js` applies 40 random updates (new slowdowns of different
+strengths, slowdowns that overlap old ones, partial clears, full clears) and after each
+one checks that the factor the client holds for *every* road equals the server's, for a
+client that lived through all of them and for clients that join partway, with both
+traffic schemes. It also checks that a road shared by two cells updates both records,
+and that a drive sees a slowdown appear and clear within one period. Removing a single
+scheduled check from the test makes it fail, so the test is not vacuous.
+
+What a user may read as "not updating" is by design since `4f12791`: a client learns of
+a slowdown at its next scheduled check (5 s in the demo, 30 s in the protocol), never
+at the moment it is reported.
+
+### Can traffic be single-server?
+
+Not by patching SimplePIR hints. One 300 m incident changes 54 road segments in 2 cells.
+The hint patch is 600 B and every client must apply it, wherever it is driving, because
+each hint row sums over all cells. The same incident as a plain list of changed bytes
+is 270 B. [`traffic_incident.csv`, `traffic_rate.csv`]
+
+Per client, per minute, at 10 incidents a minute:
+
+| design | broadcast | private queries | total |
+|---|---|---|---|
+| SimplePIR traffic, hint patches (repo default) | 12.0 kB | 88.5 kB | 100.5 kB |
+| two-server traffic | 0 | 15.6 kB | 15.6 kB |
+| no PIR: keep the traffic vector, receive changed bytes | 5.4 kB | 0 | 5.4 kB |
+
+A client that receives the patches has received all traffic everywhere. It could apply
+the same information to a local copy of the 242 kB vector and never send a query. So
+this design is dominated, and it gets worse with scale: on a national database a client
+would have to follow every incident in the country to keep its hint valid.
+
+Single-server traffic needs a scheme whose client state does not depend on the
+database (the hintless schemes: YPIR, HintlessPIR) or the two non-colluding servers.
+
+### Does live traffic help?
+
+Yes. 263 simulated drives of 4 to 25 km, each with a 400 m jam appearing on the planned
+route two periods after departure [`drives_summary.csv`]:
+
+| client | travel time ÷ all-knowing driver, median [95% CI] | mean |
+|---|---|---|
+| private, checks traffic every 30 s | 1.007 [1.003, 1.016] | 1.062 |
+| private, traffic at departure only | 1.187 [1.166, 1.203] | 1.225 |
+
+The live client was faster in 85% of drives and never slower. It learned of the jam 30 s
+after it appeared in every drive, and sent exactly 8 queries every period, 40% of them
+real. The jam is always on the route by construction, so this measures the benefit when
+an incident matters, not the average benefit.
+
+## Cost
+
+### What does a trip cost the client?
+
+Modelled latency for the default design on LTE (20 / 5 Mbit/s, 60 ms round trip), from
+measured compute and exact message sizes [`e2e.csv`]:
+
+| step | bytes up / down | compute (client + server) | total |
+|---|---|---|---|
+| first use | 0 / 21.6 MB | 0 | 8.7 s |
+| trip start | 131 kB / 331 kB | 417 + 199 ms | 1.0 s |
+| each traffic period | 33 kB / 12 kB | 152 + 9 ms | 0.28 s |
+
+On a congested link (2 / 0.5 Mbit/s) the first use takes 87 s. Nothing was sent over a
+real network.
+
+### What does it cost to run?
+
+For a 30-minute drive, at assumed prices of $0.04 per core-hour and $0.09 per GB of
+egress [`server_cost.csv`]:
+
+| design | core time | egress | per million drives |
+|---|---|---|---|
+| default | 0.77 s | 1.0 MB | $9 compute + $92 egress |
+| download the map | 0 | 16 kB | $1.5 egress |
+
+Plus $1,944 per million new clients for the hints, against $243 for the map. Egress
+dominates. Compute is single-threaded JavaScript on a throttled laptop.
+
+## Scaling
+
+### How would this cover a state or a country?
+
+With an exact public overlay in place of the arterial backbone. For each cell, publish
+the shortest distance between every pair of roads that cross its border, using only
+roads inside the cell. A client with its origin and destination cells in full detail
+and this overlay computes the true shortest distance [`overlay.csv`,
+`overlay_vs_backbone.csv`]:
+
+| | backbone, K = 16 | overlay, K = 2 |
+|---|---|---|
+| trips routed | 92% | 100% |
+| trips routed optimally | 48% | 100% |
+| public download, once | 0.66 MB | 1.5 MB |
+| one incident, server | rewrite 2 records | recompute 2 cells, 3.5 ms |
+| one incident, broadcast | 600 B (patch) | 1.7 kB |
+| client bytes per drive | 4.40 MB | 4.48 MB |
+
+The overlay is exact because every shortest path is a chain of in-cell stretches
+between border roads. Each cell's distances depend only on that cell's traffic, so an
+incident touches the cells it covers and nothing else: this is the same
+"cost proportional to what changed" property the proposal wants, obtained from the
+routing structure and not from the PIR scheme.
+
+What it does not buy is bytes. To follow the route turn by turn the client must still
+fetch each cell it drives through, on a fixed schedule: at most 3 new cells per 30 s
+period on this map, so 3 roads and 3 traffic queries every period. That is as many
+bytes per drive as today. What changes is that the number of private cells no longer
+depends on the trip's length, which is what a larger map needs.
+
+For a country, nest the overlay: publish only the top level, and fetch the overlay of
+the origin's and destination's regions privately. Not built.
+
+The comparison is a routing prototype. It does not run through PIR, and its byte
+figures come from the message-size formulas.
+
+### Why does the K needed for 90% coverage come out as 12 in one place and 62 in another?
+
+Because coverage crosses 90% slowly and the samples are small. On one fixed sample of
+118 trips [`coverage.js`]: K = 8 routes 78% [95% CI 70, 86], K = 12 routes 87% [81, 93],
+K = 16 routes 92% [87, 97]. The interval is 10 points wide, so "the smallest K that
+reaches 90%" moves a lot between samples of 40 to 80 trips. Report coverage at a fixed K
+with its interval instead. The trips that fail are long: their median is 28 km.
+
+## The demo
+
+### Why did the page feel slow?
+
+Everything ran on the main thread, and this laptop is in power-saver mode. Headless
+Chrome, Bay Area map, median of 3 [`pageperf.csv`]:
+
+| | before | after |
+|---|---|---|
+| streets on screen | 3.1 s | 1.4 s |
+| ready for a trip, first visit | 6.4 s | 4.2 s |
+| ready for a trip, later visits | 6.0 s | 2.2 s |
+| main thread blocked during startup | 4.1 s (longest 1.8 s) | 0.14 s (longest 73 ms) |
+| page frozen while a trip is fetched | 1.9 s | 0 |
+
+The protocol now runs in one worker and the street map is drawn in another, so the page
+never waits on either; a pan or zoom moves the last drawing and a sharper one replaces
+it when ready; the hint is kept in IndexedDB between visits; the cell partition finds
+its medians in linear time. End points can be clicked while the database is still
+building. A trip still takes about 1.2 s to fetch on this laptop (32 SimplePIR queries),
+but its cells fill in one by one as answers arrive.
+
+## Not done
+
+- Private traffic reporting, private destination search, map tiles.
+- A hintless single-server scheme; multi-level overlay; batch PIR.
+- A real network between client and server; real traffic traces.
+- Comparison against the numbers reported by HPRoP and Wu et al.
