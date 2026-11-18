@@ -49,6 +49,11 @@ largest; `codec.js`).
   fetching it reveals nothing. If K cells plus the backbone still contain no route, the
   client reports failure rather than issuing more queries.
 - *Answers.* Every answer has the same size: records are padded to the largest one.
+- *Prepared queries.* `simplepir.prepare` lets a client compute a query's secret, its
+  masked vector A·s + e, and the hint product H·s before it knows which record it will
+  ask for. The server's view is unchanged: it receives A·s + e + Δ·u_j either way. A
+  prepared value is used for one query and discarded (a second use throws), because two
+  queries under one secret differ only at the columns asked for.
 
 **Update privacy (rerouting reveals nothing).**
 - While driving, the client sends exactly K traffic queries every T seconds from start to
