@@ -13,7 +13,8 @@ Where an answer is an argument and not a measurement, it says so.
 **Two things we were missing.**
 
 1. *The map is small and public.* The whole Bay Area road graph is 4.6 MB, 2.7 MB
-   gzipped. The SimplePIR hints a client must download first are 21.9 MB. A client that
+   gzipped. What a client of our protocol must download first, the two SimplePIR hints
+   and the backbone, is 21.9 MB. A client that
    downloads the map and then listens to a traffic broadcast reveals nothing at all. When
    traffic is sparse it uses fewer bytes per drive than every PIR configuration we
    measured, and fewer in total than the default from the first drive. PIR starts to pay
@@ -40,6 +41,26 @@ Where an answer is an argument and not a measurement, it says so.
   cell size we tried. [`overlay.js`]
 - Stop patching SimplePIR hints for traffic. Every client must receive every patch, so
   it is a broadcast of all traffic at twice the size. [`traffic_rate.js`]
+
+## The design these results point to
+
+1. **Roads are downloaded.** They are public and nearly static. The client fetches a
+   map pack for a region large enough that naming it gives away no more than its
+   network address already does. For the Bay Area that is 2.7 MB.
+2. **Traffic is fetched privately.** The server keeps one record per cell, one byte per
+   road. Every period the client sends exactly K queries for the cells its route enters
+   next, real or dummy, as `protocol/schedule.js` does today.
+3. **Routing is local and exact.** The client routes over the whole map with the
+   traffic it has been told. There is no K-cell corridor, no "no route", no stretch
+   from missing roads.
+
+What this changes against the current protocol: the PIR database shrinks from 4.9 MB of
+roads plus 0.37 MB of traffic to the traffic alone; the 19.7 MB roads hint disappears;
+a trip start needs no roads queries. What it keeps: the fixed query schedule, the cell
+partition, the padding, and the privacy argument for traffic queries, unchanged.
+
+What is still open in it: single-server traffic without a broadcast (see Traffic),
+where traffic comes from, and what the client does when a trip leaves its map pack.
 
 ## Baselines
 
@@ -101,6 +122,26 @@ Crowd*, 2013). A relay is still worth using underneath PIR, to hide the network 
 It would work and be cheaper. It moves trust to the hardware vendor and to the
 enclave's resistance to side channels, which is a different threat model from the
 proposal's. (Argument.)
+
+### What happened to the embedding approach?
+
+It lost to plain records. The progress report's main idea was to store each subgraph
+as a reversible embedding and retrieve that. `Reversible_Subgraph_Embedding/src/bench_cells.py`
+(run by Aliya; `eval/results/embedding_cells.csv`) found, on the Palo Alto graph:
+
+| intersections per record | plain record | embedding (64 / 32 / 16-bit) | recovered exactly (64 / 32 / 16-bit) |
+|---|---|---|---|
+| 8 | 138 B | 2,048 / 1,024 / 520 B | 100% / 100% / 100% |
+| 14 | 235 B | same | 100% / 100% / 60% |
+| 23 | 405 B | same | 100% / 50% / 0% |
+| 39 | 690 B | same | 50% / 0% / 0% |
+| 70 | 1,247 B | same | 0% / 0% / 0% |
+
+At the sizes where the graph comes back intact, the embedding is 5 to 15 times larger
+than the plain record; at the sizes where it would be smaller, the graph does not come
+back. Decoding one record takes 0.1 to 1.5 s, and the scheme needs a 3.3 MB public table.
+Our cells hold about 200 intersections. The final report should present cells as the
+approach and this as a negative result.
 
 ## Privacy
 
@@ -192,8 +233,12 @@ the same information to a local copy of the 242 kB vector and never send a query
 this design is dominated, and it gets worse with scale: on a national database a client
 would have to follow every incident in the country to keep its hint valid.
 
-Single-server traffic needs a scheme whose client state does not depend on the
-database (the hintless schemes: YPIR, HintlessPIR) or the two non-colluding servers.
+The problem is not specific to SimplePIR. Any scheme in which the client holds a hint
+computed from the database must tell the client about every change that touches its
+hint. For a database that changes everywhere, all the time, that is a broadcast.
+Single-server traffic needs a scheme with no database-dependent client state (the
+hintless schemes: YPIR, HintlessPIR), or the two non-colluding servers. (Argument; we
+have not run a hintless scheme.)
 
 ### Does live traffic help?
 

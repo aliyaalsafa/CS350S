@@ -41,13 +41,11 @@ for (const balanced of [false, true]) for (const N of cellCounts) {
   const up = K * (N * 4 + 2 * Math.ceil(N / 8));
   const down = K * (R * 4 + 2 * T) + server.backboneTraffic().length;
   const hint = R * n * 4;
-  // Server time for one roads query over an N × R database (random contents).
-  let answerMs = NaN;
-  if (N * R * n <= 2.5e10) {
-    const db = spir.setup(Array.from({ length: N }, () => randomBytes(R)));
-    const cl = spir.client(db, db.hint), q = spir.query(cl, 0);
-    answerMs = fastest(3, () => spir.answer(db, q.view))[1];
-  }
+  // Server time for one roads query over an N × R database (random contents). Answering
+  // a query needs no hint, so none is built; that also lets the largest grids be timed.
+  const db = spir.setup(Array.from({ length: N }, () => randomBytes(R)), { hint: false });
+  const q = spir.query(spir.client(db, null), 0);
+  const answerMs = fastest(3, () => spir.answer(db, q.view))[1];
   rows.push({
     map: mapFile, partition: balanced ? 'balanced' : 'grid', cells: N, maxRecordBytes: max, medianRecordBytes: median(sizes),
     paddingOverhead: (N * max) / sum, roadsDbBytes: N * max, K90: K, coverageAtK90: cov,
