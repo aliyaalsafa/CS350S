@@ -24,7 +24,7 @@ the setup, the method of each experiment, the figures, and the limits.
 
 ```bash
 bash agniv/reproduce.sh            # everything except pageperf; about two hours on this laptop
-bash agniv/reproduce.sh --quick    # small samples, about 20 minutes; overwrites results/
+bash agniv/reproduce.sh --quick    # small samples, about 10 minutes; overwrites results/
 ```
 
 All scripts are Node 20+, no packages, seeded. `plot.py` draws the figures (matplotlib).
