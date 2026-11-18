@@ -106,21 +106,44 @@ export function client(params, hint) {
   return { cols, n, rows, A: params.A ?? expandA(seed, cols, n), hint, perColumn: params.perColumn, recordBytes: params.recordBytes };
 }
 
-// Build a query for record `index`. view is all the server receives.
-export function query(cl, index) {
+// A·s + e for a fresh secret s: a query that asks for nothing yet.
+function mask(cl) {
   const { cols, n, A } = cl;
   // The secret must be unpredictable, so it comes straight from the platform CSPRNG.
-  const s = randomU32(n);
-  const col = Math.floor(index / cl.perColumn);
-  const qu = new Uint32Array(cols);
+  const s = randomU32(n), qu = new Uint32Array(cols);
   for (let c = 0; c < cols; c++) {
     let acc = 0;
     const a = c * n;
     for (let k = 0; k < n; k++) acc = (acc + Math.imul(A[a + k], s[k])) | 0;
     qu[c] = (acc + gaussian(SIGMA)) >>> 0;
   }
+  return { s, qu };
+}
+
+// Most of a query's work does not depend on which record is wanted: the secret, the
+// masked vector A·s + e, and H·s for decoding. A client can do that work while idle and
+// pass the result to `query`; asking is then one addition and decoding one subtraction
+// per byte. The hint must not change in between (see applyPatch). A prepared value
+// serves one query only: reusing a secret would let the server subtract two queries and
+// see which columns differ.
+export function prepare(cl) {
+  const { rows, n, hint } = cl, { s, qu } = mask(cl), hs = new Uint32Array(rows);
+  for (let r = 0; r < rows; r++) {
+    let acc = 0;
+    const h = r * n;
+    for (let k = 0; k < n; k++) acc = (acc + Math.imul(hint[h + k], s[k])) | 0;
+    hs[r] = acc;
+  }
+  return { qu, hs };
+}
+
+// Build a query for record `index`. view is all the server receives.
+export function query(cl, index, prepared) {
+  if (prepared && !prepared.qu) throw new Error('a prepared query can be used only once');
+  const { s, qu, hs } = prepared ?? mask(cl), col = Math.floor(index / cl.perColumn);
+  if (prepared) prepared.qu = null;
   qu[col] = (qu[col] + (1 << LOG_DELTA)) >>> 0;
-  return { view: qu, secret: { index, s } };
+  return { view: qu, secret: { index, s, hs } };
 }
 
 // Server: ans = D·qu. Touches every entry, so its work is independent of the index.
@@ -138,12 +161,13 @@ export function answer(db, qu) {
 // Client: strip H·s and round away the noise. Only the rows of the wanted record are
 // decoded, so the other records in that column cost nothing but download.
 export function decode(cl, q, ans) {
-  const { n, hint, recordBytes, perColumn } = cl, { index, s } = q.secret;
+  const { n, hint, recordBytes, perColumn } = cl, { index, s, hs: known } = q.secret;
   const row0 = (index % perColumn) * recordBytes, out = new Uint8Array(recordBytes);
   for (let b = 0; b < recordBytes; b++) {
     const r = row0 + b, h = r * n;
     let hs = 0;
-    for (let k = 0; k < n; k++) hs = (hs + Math.imul(hint[h + k], s[k])) | 0;
+    if (known) hs = known[r];
+    else for (let k = 0; k < n; k++) hs = (hs + Math.imul(hint[h + k], s[k])) | 0;
     const noisy = (ans[r] - hs) >>> 0;
     out[b] = ((noisy + (1 << (LOG_DELTA - 1))) >>> LOG_DELTA) & (P - 1);
   }

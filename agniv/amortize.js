@@ -11,6 +11,9 @@
 //                        traffic_rate.js. This row is the no-incident floor.
 //   simplepir_xor        SimplePIR roads, two-server traffic.
 //   xor_xor              two-server PIR for both databases (no hint, needs non-collusion).
+//   map_simplepir        download the road map once (it is public and static) and use PIR
+//   map_xor              for traffic only: K cells at the start and every period, plus the
+//                        public backbone traffic file. No roads database behind PIR.
 // Public files (map, traffic vector, backbone) can be compressed in transit; PIR answers
 // and the hint cannot. Each design is reported raw and with gzip on its public files.
 //
@@ -81,6 +84,8 @@ for (const compression of ['raw', 'gzip']) {
     download_all: { oneTime: s('map'), start: s('trafficVector'), tick: s('trafficVector') },
     simplepir_simplepir: { oneTime: R * N_LWE * 4 + spTrafficHint + s('backboneRoads'), start: spRoads + ROADS_K * spTrafficPerQuery + s('backboneTraffic'), tick: TRAFFIC_K * spTrafficPerQuery + s('backboneTraffic') },
     simplepir_xor: { oneTime: R * N_LWE * 4 + s('backboneRoads'), start: spRoads + ROADS_K * trafficPerQuery + s('backboneTraffic'), tick: TRAFFIC_K * trafficPerQuery + s('backboneTraffic') },
+    map_simplepir: { oneTime: s('map') + spTrafficHint, start: ROADS_K * spTrafficPerQuery + s('backboneTraffic'), tick: TRAFFIC_K * spTrafficPerQuery + s('backboneTraffic') },
+    map_xor: { oneTime: s('map'), start: ROADS_K * trafficPerQuery + s('backboneTraffic'), tick: TRAFFIC_K * trafficPerQuery + s('backboneTraffic') },
     xor_xor: { oneTime: s('backboneRoads'), start: xorRoads + ROADS_K * trafficPerQuery + s('backboneTraffic'), tick: TRAFFIC_K * trafficPerQuery + s('backboneTraffic') },
   };
   const perDrive = d => d.start + ticks * d.tick, base = designs.download_all;

@@ -11,9 +11,10 @@ const BINS = 64;           // street buckets per side, for culling in the render
 const TICK_MS = 450;       // while driving: wall-clock time per simulated traffic period
 const CHECK_MS = 5000;     // while a trip is open: time between scheduled traffic checks
 const PERIOD = 30, SPEED = 13; // T in seconds; free-flow speed in m/s
+const AHEAD = 48;          // roads queries to keep prepared while idle (the K slider's maximum)
 
 let file, cells, graph, part, server, client, truth, ready = false, announce = 0; // announce: id of the trip whose queries are being reported
-let drive = null, driveTimer = 0, open = null, checkTimer = 0, newest = 0;
+let drive = null, driveTimer = 0, open = null, checkTimer = 0, newest = 0, idleTimer = 0;
 const jammed = new Set();
 const post = (type, body = {}, transfer = []) => postMessage({ type, ...body }, transfer);
 
@@ -108,6 +109,7 @@ async function setup(balanced) {
     return log.length;
   };
   ready = true;
+  idle();
   const rects = new Float32Array(part.cells.length * 4);
   part.cells.forEach((c, i) => rects.set(c.rect, 4 * i));
   post('ready', {
@@ -203,6 +205,14 @@ function tripResult(trip, from, id) {
   };
 }
 
+// While idle, the client works out its next roads queries ahead of time (Client.prepare),
+// one per turn of the event loop so a click is never kept waiting. A trip then spends
+// its time on the server's answers, not on the client's arithmetic.
+function idle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => ready && client.prepare(AHEAD) && idle());
+}
+
 // Starting a trip: K roads queries + K traffic queries for the planned cells. The plan is
 // posted first so the page can show the cells filling in as their answers arrive.
 function runTrip({ id, o, d, K }) {
@@ -214,6 +224,7 @@ function runTrip({ id, o, d, K }) {
   post('trip', tripResult(trip, from, id));
   open = { id, o, d, checks: 0 };
   checkTimer = setInterval(check, CHECK_MS);
+  idle();
 }
 
 // Scheduled traffic check (Client.refresh): while a trip is open the client sends exactly
@@ -278,6 +289,7 @@ function startDrive({ id, o, d, K, trafficK }) {
   const trip = next.start(o, d, K);
   announce = 0;
   post('trip', { ...tripResult(trip, from, id), driving: !!trip.route });
+  idle();
   if (!trip.route) return;
   drive = next;
   const step = () => {

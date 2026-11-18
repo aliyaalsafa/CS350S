@@ -158,7 +158,16 @@ class Reader {
     if (params.scheme === 'simplepir') {
       this.cl = simplepir.client(params, params.hint.slice());
       this.patchCount = params.patchCount;
+      this.prepared = []; // queries worked out ahead of time (simplepir.prepare)
     }
+  }
+
+  // Do one query's record-independent work now, unless `count` are already waiting.
+  // Returns whether it did any, so an idle client can call this until it returns false.
+  prepare(count) {
+    if (this.scheme !== 'simplepir' || this.prepared.length >= count) return false;
+    this.prepared.push(simplepir.prepare(this.cl));
+    return true;
   }
 
   // Apply hint patches the server broadcast since our last sync.
@@ -169,6 +178,7 @@ class Reader {
       simplepir.applyPatch(this.cl.hint, this.cl.A, this.cl.n, patch);
       bytes += simplepir.patchBytes(patch);
       this.patchCount++;
+      this.prepared.length = 0; // prepared against the old hint
     }
     return bytes;
   }
@@ -177,7 +187,7 @@ class Reader {
   // record position, for drawing the server's view in the demo).
   fetch(server, which, index) {
     if (this.scheme === 'simplepir') {
-      const q = simplepir.query(this.cl, index);
+      const q = simplepir.query(this.cl, index, this.prepared.pop());
       const ans = server.answer(which, q.view);
       const per = this.cl.perColumn;
       return { bytes: simplepir.decode(this.cl, q, ans), display: Uint8Array.from({ length: this.count }, (_, i) => q.view[Math.floor(i / per)] >>> 24) };
@@ -199,6 +209,12 @@ export class Client {
     this.hintBytes = (params.roads.hint?.byteLength ?? 0) + (params.traffic.hint?.byteLength ?? 0);
     this.backbone = params.backbone && { cell: 'backbone', decoded: decodeRoads(params.backbone, true) };
     this.backboneBytes = params.backbone?.byteLength ?? 0;
+  }
+
+  // While idle: get up to `count` roads queries ready ahead of the next trip, one per
+  // call. The roads hint never changes, so the work stays valid until it is used.
+  prepare(count) {
+    return this.roads.prepare(count);
   }
 
   // Which K cells to fetch, as a fixed public policy:

@@ -26,8 +26,13 @@ Where an answer is an argument and not a measurement, it says so.
 
 **How this scales.**
 
-- Keep PIR for what cannot be downloaded: per-cell traffic, and road detail once the map
-  is the size of a state or larger.
+- Take roads out of PIR. Download the road map for the region, as offline maps do, and
+  spend the private queries on traffic alone. On the same 263 drives and with the same
+  8 queries per period, that client's travel time is 1.000× the all-knowing driver's
+  (95% CI 1.000 to 1.001); today's K-cell client is at 1.062×. It needs 2.7 to 4.2 MB up
+  front in place of 21.6 MB, never fails to find a route, and its PIR database is the
+  traffic alone, 13 times smaller than the roads. [`drives.js`, `amortize.js`]
+- Keep PIR for roads only where the map is too large to download: a state or more.
 - An *exact* public overlay (customizable route planning) fixes route quality: on 118
   trips it routes all of them optimally with 2 private cells at the start, where the
   backbone with 16 cells routes 92% and is optimal on 48%. It does not fix size: on
@@ -49,13 +54,18 @@ periods), with public files gzipped in transit [`amortize.csv`]:
 | SimplePIR roads + SimplePIR traffic (repo default) | 21.6 MB | 2.75 MB |
 | SimplePIR roads + two-server traffic | 20.1 MB | 0.81 MB |
 | two-server roads + two-server traffic | 0.40 MB | 0.60 MB |
+| download the map, SimplePIR traffic only | 4.2 MB | 2.37 MB |
+| download the map, two-server traffic only | 2.7 MB | 0.44 MB |
 
 The traffic vector compresses to 2.3 kB here because only 1.1% of segments are slowed
 (50 incidents). That is the favourable case for downloading. In the unfavourable case,
 where every segment's speed changes every period and nothing compresses, the refresh is
-242 kB per period and 12.6 MB per drive; the PIR designs then cost 2.3 to 4.4 MB per
+242 kB per period and 12.6 MB per drive; the PIR designs then cost 2.1 to 4.4 MB per
 drive and the default overtakes downloading after 3 drives. So the comparison turns on
-how dense and how fast traffic is, not on the road data.
+how dense and how fast traffic is, not on the road data. The last two rows follow from
+that: the roads are static and public, so download them, and use PIR only for the part
+that changes. With dense traffic that design costs 2.1 MB per drive (two-server) against
+12.6 MB for refetching everything, with no roads hint.
 
 ### When does PIR win on the one-time download?
 
@@ -63,14 +73,18 @@ When the map is roughly 16 times this extract or more. SimplePIR's hint grows wi
 square root of the database once records are stacked; the map grows linearly
 [`scale.csv`, an extrapolation from measured throughput, not a run]:
 
-| map size (× Bay Area extract) | hint | gzipped map | server time per query |
+| map size (× Bay Area extract) | hint | gzipped map | one server answer, measured |
 |---|---|---|---|
-| 1 | 19.7 MB | 2.7 MB | 11 ms |
-| 16 | 39 MB | 43 MB | 0.18 s |
-| 256 | 138 MB | 690 MB | 2.9 s |
+| 1 | 19.7 MB | 2.7 MB | 13 ms |
+| 16 | 39 MB | 43 MB | 0.21 s |
+| 256 | 138 MB | 690 MB | 3.4 s |
+
+Sizes are computed for a stacked (square) SimplePIR layout. Server times are real scans
+of random databases of those sizes [`scale.js`]; they grow linearly, at about 375 MB/s
+on this laptop.
 
 The US road graph used in routing benchmarks has about 24 million nodes, about 120
-times this extract. At that size a trip's 16 queries cost about 47 core-seconds in this
+times this extract. At 256 times, a trip's 16 queries cost about 54 core-seconds in this
 JavaScript implementation. A native implementation would be several times faster; it
 would still be seconds per trip.
 
@@ -188,13 +202,20 @@ route two periods after departure [`drives_summary.csv`]:
 
 | client | travel time ÷ all-knowing driver, median [95% CI] | mean |
 |---|---|---|
-| private, checks traffic every 30 s | 1.007 [1.003, 1.016] | 1.062 |
+| private, K cells by PIR, checks traffic every 30 s | 1.007 [1.003, 1.016] | 1.062 |
 | private, traffic at departure only | 1.187 [1.166, 1.203] | 1.225 |
+| private, whole map downloaded, traffic by PIR | 1.000 [1.000, 1.000] | 1.000 |
 
 The live client was faster in 85% of drives and never slower. It learned of the jam 30 s
 after it appeared in every drive, and sent exactly 8 queries every period, 40% of them
 real. The jam is always on the route by construction, so this measures the benefit when
 an incident matters, not the average benefit.
+
+The third client holds the full road map and sends the same 8 traffic queries per
+period, for the cells its route enters next; arterial traffic is the public backbone
+file. It can leave the corridor a K-cell client is confined to, which is where the
+K-cell client loses its 6%. It is simulated on the graph, not through PIR, and the
+scenario is a single local jam; denser traffic away from the route would cost it more.
 
 ## Cost
 
@@ -211,6 +232,11 @@ measured compute and exact message sizes [`e2e.csv`]:
 
 On a congested link (2 / 0.5 Mbit/s) the first use takes 87 s. Nothing was sent over a
 real network.
+
+More than half of the client's compute per query does not depend on which record it
+wants: the secret, the masked vector, and the hint product. `simplepir.prepare` does
+that work ahead of time, so a waiting client can make its next queries nearly free. The
+demo does this while idle.
 
 ### What does it cost to run?
 
@@ -282,9 +308,11 @@ figures come from the message-size formulas.
 
 Because coverage crosses 90% slowly and the samples are small. On one fixed sample of
 118 trips [`coverage.js`]: K = 8 routes 78% [95% CI 70, 86], K = 12 routes 87% [81, 93],
-K = 16 routes 92% [87, 97]. The interval is 10 points wide, so "the smallest K that
+K = 16 routes 92% [87, 97], K = 24 routes 95% [91, 98], K = 64 routes 99%, and K = 128
+routes all of them. The interval is 10 points wide near 90%, so "the smallest K that
 reaches 90%" moves a lot between samples of 40 to 80 trips. Report coverage at a fixed K
-with its interval instead. The trips that fail are long: their median is 28 km.
+with its interval instead. The trips that fail are long: their median is 28 km. Even at
+K = 128 only 77% of trips get the best route.
 
 ## The demo
 
@@ -295,18 +323,20 @@ Chrome, Bay Area map, median of 3 [`pageperf.csv`]:
 
 | | before | after |
 |---|---|---|
-| streets on screen | 3.1 s | 1.4 s |
-| ready for a trip, first visit | 6.4 s | 4.2 s |
+| streets on screen | 3.1 s | 1.5 s |
+| ready for a trip, first visit | 6.4 s | 4.6 s |
 | ready for a trip, later visits | 6.0 s | 2.2 s |
-| main thread blocked during startup | 4.1 s (longest 1.8 s) | 0.14 s (longest 73 ms) |
+| main thread blocked during startup | 4.1 s (longest 1.8 s) | 0.13 s (longest 70 ms) |
 | page frozen while a trip is fetched | 1.9 s | 0 |
+| a trip, click to route | 1.9 s | 0.7 to 1.1 s |
 
 The protocol now runs in one worker and the street map is drawn in another, so the page
 never waits on either; a pan or zoom moves the last drawing and a sharper one replaces
 it when ready; the hint is kept in IndexedDB between visits; the cell partition finds
 its medians in linear time. End points can be clicked while the database is still
-building. A trip still takes about 1.2 s to fetch on this laptop (32 SimplePIR queries),
-but its cells fill in one by one as answers arrive.
+building, and the client prepares its next queries while idle. A trip still takes
+most of a second on this laptop (32 SimplePIR queries, and browser workers run on the
+slow cores in power-saver mode), but its cells fill in one by one as answers arrive.
 
 ## Not done
 

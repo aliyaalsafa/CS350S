@@ -127,3 +127,33 @@ test('router gives the same shortest paths as dijkstra, and follows live weights
   assert.ok(after.cost > before.cost);
   assert.ok(Math.abs(after.cost - oracle(graph, 0, graph.nodes.length - 1).cost) < 1e-9);
 });
+
+test('queries prepared while idle give the same trip and the same server view', () => {
+  const graph = fresh(), part = partition(graph, 16, true), server = new Server(graph, part);
+  const plain = new Client(part, server.publicParams()), eager = new Client(part, server.publicParams());
+  while (eager.prepare(6)); // six roads queries ready; a trip of 8 uses them and works out two itself
+  assert.equal(eager.roads.prepared.length, 6);
+  const shape = () => server.log.map(q => `${q.db}:${q.server}:${q.up}:${q.down}`).join('|');
+  server.log.length = 0;
+  const a = plain.trip(server, O, D, 8), want = shape();
+  server.log.length = 0;
+  const b = eager.trip(server, O, D, 8);
+  assert.equal(shape(), want);
+  assert.deepEqual(b.route.path, a.route.path);
+  assert.equal(eager.roads.prepared.length, 0);
+});
+
+test('work prepared against the traffic hint is dropped when a patch arrives', () => {
+  const graph = fresh(), part = partition(graph, 16, true), server = new Server(graph, part);
+  const client = new Client(part, server.publicParams());
+  client.trip(server, O, D, 16);
+  while (client.traffic.prepare(16));
+  const jam = graph.edges.slice(0, 3);
+  server.setWeights(jam.map(e => e.id), 4);
+  client.refresh(server, O, D); // must decode with the patched hint, not the prepared H·s
+  assert.equal(client.traffic.prepared.length, 0);
+  for (const e of jam) {
+    const seen = client.local.edges.find(x => x.id === (e.u < e.v ? `${e.u},${e.v}` : `${e.v},${e.u}`));
+    assert.equal(seen.w / seen.base, 4);
+  }
+});

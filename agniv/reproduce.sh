@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rerun every experiment in agniv/.
+# Rerun every experiment in agniv/ and redraw the figures.
 #   bash agniv/reproduce.sh [--quick]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +11,7 @@ node agniv/traffic_rate.js $Q
 node agniv/overlay.js $Q
 node agniv/coverage.js $Q
 node agniv/e2e.js $Q
+node agniv/scale.js $Q
 node agniv/shard.js $Q
 
 # Drives are the slow part: split across processes, then merge.
@@ -23,3 +24,4 @@ fi
 node agniv/drives_merge.js
 rm -f agniv/results/drives_part*.csv
 
+python3 agniv/plot.py

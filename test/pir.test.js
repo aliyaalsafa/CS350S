@@ -82,3 +82,23 @@ test('the deterministic generator refuses to run without a public seed (secrets 
   const { prg } = await import('../protocol/random.js');
   assert.throws(() => prg());
 });
+
+for (const perColumn of [1, 3]) {
+  test(`SimplePIR queries prepared ahead of time retrieve every record (perColumn=${perColumn})`, () => {
+    const recs = records(37, 64), db = spir.setup(recs, { perColumn });
+    const cl = spir.client(db, db.hint.slice());
+    for (let i = 0; i < recs.length; i++) {
+      const ready = spir.prepare(cl), before = ready.qu.slice(), q = spir.query(cl, i, ready);
+      // Asking changes one entry of the prepared vector, by Δ, and nothing else.
+      const changed = [...q.view.keys()].filter(c => q.view[c] !== before[c]);
+      assert.deepEqual(changed, [Math.floor(i / perColumn)]);
+      assert.deepEqual(spir.decode(cl, q, spir.answer(db, q.view)), recs[i]);
+    }
+  });
+}
+
+test('a prepared SimplePIR query cannot be used twice', () => {
+  const db = spir.setup(records(8, 16)), cl = spir.client(db, db.hint.slice()), ready = spir.prepare(cl);
+  spir.query(cl, 3, ready);
+  assert.throws(() => spir.query(cl, 4, ready));
+});

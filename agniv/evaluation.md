@@ -1,0 +1,137 @@
+# Evaluation notes
+
+Exploratory; see `README.md`. This file gives the setup, the method behind each
+experiment, the figures, and the limits. The answers themselves, with their tables, are
+in [`questions.md`](questions.md).
+
+## Goals and non-goals
+
+The proposal's goal: a map provider that learns nothing about a client's origin,
+destination, or route beyond fixed public parameters, with traffic updates that cost
+work proportional to what changed.
+
+This evaluation asks whether the design in `protocol/` meets that goal *at a cost
+worth paying*, which means comparing it with the simplest thing that also meets it:
+download the public map and receive public traffic. It does not evaluate the security
+argument (see `docs/design-notes.md`), symmetric PIR, or malicious servers.
+
+## Setup
+
+- **Map.** `data/bayarea.json`: a 60 km square from San Francisco to San Jose, 201,763
+  intersections, 241,612 road segments, from an OpenStreetMap extract. 1,024 balanced
+  cells unless stated. Roads records are 4,815 B (padded), traffic records 359 B.
+- **Protocol.** `protocol/` as of commit `4f12791`. K = 16 cells per trip, 8
+  traffic queries every T = 30 s, free-flow speed 13 m/s.
+- **Trips.** Origins and destinations are intersections drawn uniformly at random,
+  filtered by straight-line distance. Seeds are fixed in each script. This overstates
+  long trips compared with real travel.
+- **Machine.** Core i7-1360P laptop in power-saver mode (about 1.3 GHz), Node 20,
+  single-threaded JavaScript. One multiply-add takes about 3.4 ns here; compute times
+  are 3 to 4 times what the same code takes on a desktop. Byte counts are exact and
+  machine-independent.
+- **Not in the loop.** No real network (latency is modelled), no real traffic data
+  (incidents are synthetic), one map.
+
+## Experiments
+
+### 1. Bytes: PIR against downloading the map (`amortize.js`)
+
+Per-drive traffic and backbone bytes are measured from `Server.log` over 40 simulated
+drives (median 51 periods, 25 minutes); roads bytes use the schemes' exact message
+sizes, checked against the log. Public files are sized raw and gzipped; PIR answers and
+hints are incompressible. The "sparse" case has 50 active 300 m incidents (1.1% of
+segments); the "dense" case assumes nothing compresses.
+
+![Cumulative client bytes against drives](results/fig_amortize.png)
+
+With sparse traffic, downloading wins from the first drive and the gap widens. With
+dense traffic every PIR design overtakes it within 3 drives, and the cheapest is the
+one that keeps roads out of PIR: download the map, fetch traffic privately.
+
+### 2. Regions named in the clear (`shard.js`)
+
+The map is split into 1, 4, and 16 square regions. Each region is rebuilt as its own
+graph and partitioned two ways: 1,024 cells per region, or cells of the original size.
+K90 is found per region on in-region trips; rows average regions weighted by their
+intersections. Regions with fewer than 2,000 intersections (water, hills) are skipped.
+
+![Hint against the region's own map](results/fig_shard.png)
+
+The hint tracks the record size. The region's own map shrinks with its area. Naming a
+smaller region therefore makes PIR look worse against downloading, not better.
+
+### 3. Single-server traffic (`traffic_rate.js`)
+
+40 random 300 m incidents are applied to a SimplePIR traffic database and cleared again;
+for each we record segments changed, patch size, and server and client time. A client's
+patched hint is checked against the server's at the end. Costs are linear in the
+incident rate, so the rate sweep is the per-incident measurement scaled.
+
+![Client bytes per minute against incident rate](results/fig_traffic_rate.png)
+
+Hint patches cost more than the changed bytes they encode, and the client still pays
+for its queries on top. Above about 400 incidents a minute, patching costs more than
+refetching the whole traffic vector.
+
+### 4. Live traffic on real drives (`drives.js`)
+
+263 drives of 4 to 25 km. Two periods after departure, a 400 m jam (8× slower) appears
+40% of the way along the K-cell client's planned route. The same scenario is replayed
+for each client. Intervals are percentile bootstraps over drives (2,000 resamples).
+
+![Travel time against the all-knowing driver](results/fig_drives_bayarea.png)
+
+Trips the K-cell client cannot route at all are excluded, which favours it. The jam is
+placed on its route by construction, so the result is conditional on an incident that
+matters.
+
+A fourth client holds the whole road map and uses its 8 queries per period for traffic
+alone (the cells its route enters next, plus the public arterial traffic). It is
+simulated directly on the graph: a traffic record gives it the true factor of each road
+in that cell, as one byte, and it routes over the full map with what it knows.
+
+### 5. An exact public layer (`overlay.js`, `coverage.js`)
+
+For each cell we compute shortest distances between all pairs of its border nodes
+using only roads inside the cell (one Dijkstra per border node), then route with
+Dijkstra over the origin cell, the destination cell, the border-to-border distances, and
+the crossing roads. Costs are compared with the true shortest path on the same 118
+trips used for the backbone sweep.
+
+![Coverage of the backbone against K, and the overlay](results/fig_coverage.png)
+
+The overlay is exact on every trip (worst relative error 2.5 × 10⁻⁸, from 32-bit
+floats). It is also about half the size of the map at every cell count from 64 to 4,096,
+so it is not a way to scale; see `questions.md`.
+
+### 6. Latency, server cost, larger maps (`e2e.js`, `scale.js`)
+
+Compute is the fastest of 9 runs per primitive, without prepared queries. Transfer time is bytes over three
+assumed links plus one round trip per step. Dollar figures use assumed list prices
+stated in the script. `scale.csv` extrapolates to larger maps from the measured scan
+rate; `scale.js` checks the extrapolation by scanning real databases of those sizes.
+
+![One-time download and server time as the map grows](results/fig_scale.png)
+
+### 7. The demo page (`pageperf.mjs`)
+
+Headless Chrome, 1280 × 900, three cold runs per configuration, each followed by a
+second visit in the same profile. "Ready" is the moment the page accepts a trip.
+Headless Chrome has no GPU here, so frame times are pessimistic.
+
+![The page before and after](results/fig_pageperf.png)
+
+## Threats to validity
+
+- **One map, one metro.** Nothing here is measured at state or national scale; the
+  larger sizes are synthetic databases and an extrapolation.
+- **Synthetic traffic.** One incident per drive, placed on the route. Real traffic is
+  continuous, correlated, and denser at rush hour; the sparse and dense cases bracket it
+  but do not measure it.
+- **Uniform trips.** Real trips are shorter. That would raise coverage at a given K and
+  lower the share of trips that cross a region boundary.
+- **JavaScript on a throttled laptop.** Server cost is an upper bound.
+- **A prototype overlay.** Experiment 5 does not run through PIR; its byte counts come
+  from message-size formulas.
+- **Small samples where runs are slow.** Coverage figures carry intervals about 10
+  points wide; K90 is not a stable statistic at these sample sizes.

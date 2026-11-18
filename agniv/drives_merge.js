@@ -23,7 +23,7 @@ const add = (group, xs, metric, values) => {
 };
 const groups = { all: rows, incident_in_view: rows.filter(r => r.incidentInView), incident_not_in_view: rows.filter(r => !r.incidentInView) };
 for (const [group, xs] of Object.entries(groups)) {
-  for (const metric of ['liveVsOracle', 'staleVsOracle', 'staleVsLive']) add(group, xs, metric, xs.map(r => r[metric]));
+  for (const metric of ['liveVsOracle', 'staleVsOracle', 'staleVsLive', 'fullmapVsOracle', 'fullmapVsLive']) add(group, xs, metric, xs.map(r => r[metric]));
   add(group, xs, 'stalenessSec', xs.map(r => r.stalenessSec).filter(v => v === v));
 }
 const share = (xs, f) => xs.filter(f).length / xs.length;
@@ -31,6 +31,8 @@ summary.push({ group: 'all', drives: rows.length, metric: 'constantQueries', sta
 summary.push({ group: 'all', drives: rows.length, metric: 'rerouted', stat: 'share', value: share(rows, r => r.reroutes > 0), ci95Low: NaN, ci95High: NaN });
 summary.push({ group: 'all', drives: rows.length, metric: 'liveBeatsStale', stat: 'share', value: share(rows, r => r.liveSec < r.staleSec - 1), ci95Low: NaN, ci95High: NaN });
 summary.push({ group: 'all', drives: rows.length, metric: 'liveWorseThanStale', stat: 'share', value: share(rows, r => r.liveSec > r.staleSec + 1), ci95Low: NaN, ci95High: NaN });
+summary.push({ group: 'all', drives: rows.length, metric: 'fullmapBeatsLive', stat: 'share', value: share(rows, r => r.fullmapSec < r.liveSec - 1), ci95Low: NaN, ci95High: NaN });
+summary.push({ group: 'all', drives: rows.length, metric: 'fullmapWorseThanLive', stat: 'share', value: share(rows, r => r.fullmapSec > r.liveSec + 1), ci95Low: NaN, ci95High: NaN });
 summary.push({ group: 'all', drives: rows.length, metric: 'incidentInView', stat: 'share', value: share(rows, r => r.incidentInView), ci95Low: NaN, ci95High: NaN });
 summary.push({ group: 'all', drives: rows.length, metric: 'realQueryShare', stat: 'mean', value: mean(rows.map(r => r.realQueryShare)), ci95Low: NaN, ci95High: NaN });
 writeCsv('drives_summary.csv', summary);

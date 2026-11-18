@@ -9,6 +9,11 @@
 //   live    our client: K traffic queries every T seconds, re-plans inside its corridor
 //   stale   same query schedule, but never re-plans (traffic as of departure)
 //   oracle  not private: re-plans every T over the whole true map
+//   fullmap the design questions.md argues for: the client has downloaded the whole road
+//           map (as offline maps do) and spends its K private queries per period on
+//           traffic alone, for the cells its route enters next. Arterial traffic is the
+//           public backbone file. It routes over the full map with the traffic it knows
+//           and free flow elsewhere. Simulated directly on the graph, without PIR.
 // Travel-time ratios are reported with bootstrap 95% confidence intervals.
 //
 // Route quality does not depend on the PIR scheme, so both databases use two-server PIR
@@ -17,6 +22,7 @@
 import { partition } from '../protocol/graph.js';
 import { Server, Client } from '../protocol/navigation.js';
 import { Drive } from '../protocol/schedule.js';
+import { factorToCode, codeToFactor } from '../protocol/codec.js';
 import { loadMap, randomTrips, writeCsv, arg, fastOracle, QUICK } from './lib.js';
 
 const CELLS = 1024, ROADS_K = +arg('roadsK', 16), TRAFFIC_K = 8, T = 30, SPEED = 13;
@@ -39,6 +45,42 @@ class OracleDrive extends Drive {
   }
 }
 class StaleDrive extends Drive { replan() {} }
+
+// The full-map client's belief about every road: free flow until a traffic record says otherwise.
+const believed = { nodes: graph.nodes, edges: graph.edges.map(e => ({ u: e.u, v: e.v, weight: e.base })) }, guess = fastOracle(believed);
+const arterials = graph.edges.filter(e => e.arterial).map(e => e.id);
+class FullMapDrive extends Drive {
+  start(o, d, roadsK) {
+    const trip = super.start(o, d, roadsK); // same end points and the same trip-start queries as the others
+    if (!trip.route) return trip;
+    graph.edges.forEach((e, id) => { believed.edges[id].weight = e.base; });
+    this.path = guess(trip.s, trip.t).path;
+    this.learn(this.aheadCells().slice(0, roadsK));
+    this.replan();
+    return trip;
+  }
+  // What a traffic record carries: the true factor as one byte.
+  learn(cells) {
+    const see = id => { const e = graph.edges[id]; believed.edges[id].weight = e.base * codeToFactor(factorToCode(e.weight / e.base)); };
+    arterials.forEach(see);
+    for (const c of cells) part.cells[c].edges.forEach(see);
+  }
+  aheadCells() { return [...new Set(this.path.map(n => part.nodeCell[n]))]; }
+  tick() {
+    if (this.arrived) return null;
+    this.advance(this.T);
+    const wanted = this.aheadCells().slice(0, this.K), before = this.path.join(',');
+    this.learn(wanted);
+    this.replan();
+    this.log.push({ queries: this.K, real: wanted.length, rerouted: this.path.join(',') !== before });
+    return this.log.at(-1);
+  }
+  replan() {
+    if (this.arrived) return;
+    const [a, b] = this.path, from = this.partial === undefined ? a : b, r = guess(from, this.dest);
+    if (r) this.path = from === a ? r.path : [a, ...r.path];
+  }
+}
 const knows = (drive, ids) => ids.some(id => {
   const e = graph.edges[id], key = e.u < e.v ? `${e.u},${e.v}` : `${e.v},${e.u}`;
   return drive.edgeCells.has(key) && drive.factorFor({ id: key }) > 1;
@@ -51,7 +93,7 @@ for (const [index, [o, d, km]] of trips.entries()) {
   if (index % PARTS !== PART) continue;
   if (index >= DRIVES * 1.25) break;
   const result = { index, km }, scenario = [];
-  for (const [name, Kind] of [['live', Drive], ['stale', StaleDrive], ['oracle', OracleDrive]]) {
+  for (const [name, Kind] of [['live', Drive], ['stale', StaleDrive], ['oracle', OracleDrive], ['fullmap', FullMapDrive]]) {
     if (jam.length) { server.setWeights(jam, 1); jam = []; }
     const client = new Client(part, server.publicParams());
     const drive = new Kind(client, server, graph, { K: TRAFFIC_K, T, speed: SPEED });
@@ -81,7 +123,7 @@ for (const [index, [o, d, km]] of trips.entries()) {
     });
   }
   if (result.skip || !result.oracle || !result.jamSegments) continue;
-  rows.push({ trip: index, km, liveSec: result.live, staleSec: result.stale, oracleSec: result.oracle, liveVsOracle: result.live / result.oracle, staleVsOracle: result.stale / result.oracle, staleVsLive: result.stale / result.live,
+  rows.push({ trip: index, km, liveSec: result.live, staleSec: result.stale, oracleSec: result.oracle, fullmapSec: result.fullmap, liveVsOracle: result.live / result.oracle, staleVsOracle: result.stale / result.oracle, staleVsLive: result.stale / result.live, fullmapVsOracle: result.fullmap / result.oracle, fullmapVsLive: result.fullmap / result.live,
     ticks: result.ticks, reroutes: result.reroutes, constantQueries: result.constantQueries, realQueryShare: result.realQueryShare, incidentInView: result.inView, stalenessSec: result.stalenessSec, jamSegments: result.jamSegments });
   if (rows.length % 10 === 0) console.log(`part ${PART}: ${rows.length} drives`);
 }
