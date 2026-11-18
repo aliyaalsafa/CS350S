@@ -338,6 +338,16 @@ building, and the client prepares its next queries while idle. A trip still take
 most of a second on this laptop (32 SimplePIR queries, and browser workers run on the
 slow cores in power-saver mode), but its cells fill in one by one as answers arrive.
 
+### What would make the page faster still?
+
+Almost all remaining time is the same arithmetic: 32-bit multiply-adds over the
+database and the hint (5 billion for the roads hint, 10 million per roads query).
+Three options, none done: a WebAssembly SIMD kernel for that one loop (about 4 to 6
+times faster, at the cost of a binary in the repo); answering a trip's queries in
+parallel workers; shipping the map as typed arrays instead of 7.6 MB of JSON (saves the
+0.3 s parse). Taking roads out of PIR, as argued above, would remove the hint and most
+of the per-trip work altogether.
+
 ## Not done
 
 - Private traffic reporting, private destination search, map tiles.

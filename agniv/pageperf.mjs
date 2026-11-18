@@ -54,7 +54,7 @@ for (let run = 0; run < RUNS; run++) {
       if (p.streets === null && c && c.width > 300) {
         try { const d = c.getContext('2d').getImageData(0, c.height >> 1, c.width, 1).data; for (let i = 3; i < d.length; i += 4) if (d[i]) { p.streets = performance.now(); break; } } catch {}
       }
-      if (p.ready === null && r && /click the map/.test(r.textContent) && !/·.*(loading|cutting|building)/.test(r.textContent)) p.ready = performance.now();
+      if (p.ready === null && r && /click the map/.test(r.textContent) && !/loading|cutting|building/.test(r.textContent)) p.ready = performance.now();
       if (p.ready === null || p.streets === null) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

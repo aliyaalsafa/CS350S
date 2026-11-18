@@ -18,7 +18,9 @@ onmessage = ({ data: m }) => {
 function draw({ rect, W, H, dpr, version }) {
   const [vx, vy, vw, vh] = rect, kx = W / vw, ky = H / vh;
   Object.assign(canvas, { width: W, height: H });
-  ctx.imageSmoothingEnabled = false; // keep the relief's ordered dither crisp
+  // The relief's ordered dither stays crisp until it is magnified enough to show as
+  // squares; past that it is smoothed into flat tone.
+  ctx.imageSmoothingEnabled = !!relief && !!map && (map.width * kx) / relief.width > 3;
   if (relief && map) ctx.drawImage(relief, -vx * kx, -vy * ky, map.width * kx, map.height * ky);
 
   const bin = (v, size) => Math.min(bins - 1, Math.max(0, Math.floor((v / size) * bins)));

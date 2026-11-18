@@ -37,7 +37,7 @@ const svg = $('map'), canvas = $('streets'), picture = canvas.getContext('bitmap
 svg.innerHTML = `<g id="fetched"></g><g id="numbers"></g><path id="jam" class="jam"/><path id="best" class="oracle"/><path id="ride" class="ride"/>
   <g id="labels" class="places"></g><g id="pins"></g>`;
 const MARGIN = .25;
-let shown = null, version = 0, drawing = false, frame = 0, idle = 0; // shown: { rect, version } of the picture on screen
+let shown = null, version = 0, drawing = false, frame = 0, idle = 0, painted = ''; // shown: { rect, version, W } of the picture on screen
 
 // The picture is current if it was made from this content, at this zoom, and covers the view.
 const current = () => shown && shown.version === version && shown.W === width() && Math.abs(shown.rect[2] - view[2] * (1 + 2 * MARGIN)) < 1e-6 * view[2]
@@ -86,7 +86,7 @@ function paint() {
   for (const g of svg.querySelectorAll('[data-at]')) g.setAttribute('transform', `translate(${g.dataset.at}) scale(${s})`);
   place();
   if (!current()) draw();
-  $('numbers').replaceChildren(); // record numbers return when the view rests
+  if (painted !== (painted = view.join())) $('numbers').replaceChildren(); // the view moved: record numbers return when it rests
   clearTimeout(idle);
   idle = setTimeout(settle, 160);
 }
@@ -132,11 +132,11 @@ function renderTrip() {
 
 function renderReadout() {
   const t = state.trip, dr = state.drive, clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-  const picking = !state.o ? 'click the map to set an origin · scroll to zoom, drag to pan' : !state.d ? 'click again to set a destination' : '';
-  $('readout').textContent = !state.ready ? (picking && state.o ? `${picking} · ${state.status}` : state.status)
+  const picking = !state.o ? 'click the map to set an origin' : !state.d ? 'click again to set a destination' : '';
+  $('readout').textContent = !state.ready ? [picking, state.status].filter(Boolean).join(' · ')
     : dr?.ticks ? `${dr.arrived ? 'arrived in' : 'driving ·'} ${clock(dr.elapsed)} · ${dr.ticks.length} × ${dr.K} traffic queries · ${dr.ticks.filter(k => k.rerouted).length} re-routed`
     : state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'
-    : picking ? picking
+    : picking ? `${picking}${state.o ? '' : ' · scroll to zoom, drag to pan'}`
     : state.waiting ? `fetching ${state.K} cells privately…`
     : !t?.found ? `no route inside the ${state.K} fetched cells: the trip needs more than K`
     : `stretch ${(t.cost / t.bestCost).toFixed(2)}× · private route ${(t.cost / 1000).toFixed(1)} · best route ${(t.bestCost / 1000).toFixed(1)} (cost, km)`;
