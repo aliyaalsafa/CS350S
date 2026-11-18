@@ -132,7 +132,8 @@ function renderTrip() {
 
 function renderReadout() {
   const t = state.trip, dr = state.drive, clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-  const picking = !state.o ? 'click the map to set an origin' : !state.d ? 'click again to set a destination' : '';
+  // Until the map's size is known there is nothing to click on.
+  const picking = !map ? '' : !state.o ? 'click the map to set an origin' : !state.d ? 'click again to set a destination' : '';
   $('readout').textContent = !state.ready ? [picking, state.status].filter(Boolean).join(' · ')
     : dr?.ticks ? `${dr.arrived ? 'arrived in' : 'driving ·'} ${clock(dr.elapsed)} · ${dr.ticks.length} × ${dr.K} traffic queries · ${dr.ticks.filter(k => k.rerouted).length} re-routed`
     : state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'

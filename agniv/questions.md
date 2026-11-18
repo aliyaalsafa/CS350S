@@ -153,16 +153,16 @@ square root of the database once records are stacked; the map grows linearly
 
 | map size (× Bay Area extract) | hint | gzipped map | one server answer, measured |
 |---|---|---|---|
-| 1 | 19.7 MB | 2.7 MB | 13 ms |
-| 16 | 39 MB | 43 MB | 0.21 s |
-| 256 | 138 MB | 690 MB | 3.4 s |
+| 1 | 19.7 MB | 2.7 MB | 11 ms |
+| 16 | 39 MB | 43 MB | 0.19 s |
+| 256 | 138 MB | 690 MB | 3.2 s |
 
 Sizes are computed for a stacked (square) SimplePIR layout. Server times are real scans
-of random databases of those sizes [`scale.js`]; they grow linearly, at about 375 MB/s
+of random databases of those sizes [`scale.js`]; they grow linearly, at about 400 MB/s
 on this laptop.
 
 The US road graph used in routing benchmarks has about 24 million nodes, about 120
-times this extract. At 256 times, a trip's 16 queries cost about 54 core-seconds in this
+times this extract. At 256 times, a trip's 16 queries cost about 50 core-seconds in this
 JavaScript implementation. A native implementation would be several times faster; it
 would still be seconds per trip.
 
@@ -405,14 +405,14 @@ drivers.
 
 Take the design above (roads downloaded by region, traffic by PIR) and refuse to name
 the region for traffic. The US road graph is about 120 times this extract, so the
-traffic database is about 44 MB. At the scan rate measured here (375 MB/s), one answer
-takes 0.12 s and a client's 8 queries per period take about 1 core-second every 30 s:
-one core serves about 30 drivers. The SimplePIR paper reports about 10 GB/s per core
-for a native implementation, which would make that several hundred drivers per core.
-Either way the server's work grows with the size of the country times the number of
-drivers, which is the price of not naming a region. Naming one (the IP-level
-relaxation) cuts the scan by the number of regions and, as shown above, also removes
-the need for PIR. (Arithmetic from measured rates; not run.)
+traffic database is about 44 MB. One answer over a random database of that size takes
+0.11 s here [`scale_measured.csv`], so a client's 2 to 8 queries per period cost the
+server 0.2 to 0.9 core-seconds every 30 s: one core serves 35 to 140 drivers. The
+SimplePIR paper reports about 10 GB/s per core for a native implementation, some 25
+times this, which would make that a few thousand drivers per core. Either way the
+server's work grows with the size of the country times the number of drivers, which is
+the price of not naming a region. Naming one (the IP-level relaxation) cuts the scan by
+the number of regions and, as shown above, also removes most of the need for PIR.
 
 ### Can the public layer be exact?
 
@@ -484,20 +484,21 @@ Chrome, Bay Area map, median of 3 [`pageperf.csv`]:
 
 | | before | after |
 |---|---|---|
-| streets on screen | 3.1 s | 1.5 s |
-| ready for a trip, first visit | 6.4 s | 4.6 s |
-| ready for a trip, later visits | 6.0 s | 2.2 s |
-| main thread blocked during startup | 4.1 s (longest 1.8 s) | 0.13 s (longest 70 ms) |
+| streets on screen | 3.1 s | 1.4 s |
+| ready for a trip, first visit | 6.4 s | 4.2 s |
+| ready for a trip, later visits | 6.0 s | 2.1 s |
+| main thread blocked during startup | 4.1 s (longest 1.8 s) | 0.13 s (longest 67 ms) |
 | page frozen while a trip is fetched | 1.9 s | 0 |
-| a trip, click to route | 1.9 s | 0.7 to 1.1 s |
+| a trip, click to route | 1.9 s | 0.5 to 0.7 s |
 
 The protocol now runs in one worker and the street map is drawn in another, so the page
 never waits on either; a pan or zoom moves the last drawing and a sharper one replaces
 it when ready; the hint is kept in IndexedDB between visits; the cell partition finds
 its medians in linear time. End points can be clicked while the database is still
 building, and the client prepares its next queries while idle. A trip still takes
-most of a second on this laptop (32 SimplePIR queries, and browser workers run on the
-slow cores in power-saver mode), but its cells fill in one by one as answers arrive.
+half a second or more on this laptop (32 SimplePIR queries, and browser workers run on
+the slow cores in power-saver mode; the first trip after loading takes about 1 s), but
+its cells fill in one by one as answers arrive.
 
 ### What would make the page faster still?
 
