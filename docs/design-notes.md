@@ -6,8 +6,10 @@ sections. Code references are to `protocol/`.
 ## Threat model
 
 The map provider is **honest but curious**. It holds the road network and live traffic,
-answers queries correctly, and tries to learn where clients are going. For the traffic
-database's two-server PIR, the two servers are assumed **not to collude**. The provider
+answers queries correctly, and tries to learn where clients are going. By default both
+databases use single-server SimplePIR, so this one provider is the whole threat model.
+(Traffic can optionally use two-server XOR PIR, which then also assumes the two servers
+**do not collude**; see "Not protected".) The provider
 sees each query's content, size, timing, and the client's network address. Hiding the
 network address is out of scope for PIR; a client can send its requests through an
 Oblivious HTTP relay or a VPN (see "Leakage" below).
@@ -19,12 +21,12 @@ The protocol's server-visible behavior is the same for every client and trip:
 | Step | Server sees | Fixed by |
 |---|---|---|
 | Setup | one download of public parameters: cell rectangles, SimplePIR seed and hint, the backbone | public, the same for everyone |
-| Trip start | K SimplePIR roads queries + K two-server traffic queries (2K per server pair), plus the backbone traffic file | `Client.trip`, K public |
-| While driving | every T seconds: exactly K traffic queries + the backbone traffic file | `Drive.tick` (`schedule.js`) |
+| Trip start | K SimplePIR roads queries + K SimplePIR traffic queries, plus the backbone traffic file | `Client.trip`, K public |
+| While driving | every T seconds: exactly K traffic queries + the backbone traffic file | `Drive.tick` (`schedule.js`); the demo uses `Client.refresh` on a fixed timer |
 | Traffic update | nothing from clients; SimplePIR hint patches are broadcast to all | `Store.update` |
 
-Each query's bytes are a SimplePIR ciphertext (`cols` × u32) or a uniformly random bit
-vector of length N (XOR PIR). Each answer has a fixed size (records are padded to the
+Each query's bytes are a SimplePIR ciphertext (`cols` × u32), or with the optional XOR
+backend a uniformly random bit vector of length N. Each answer has a fixed size (records are padded to the
 largest; `codec.js`).
 
 ## Privacy properties and why they hold
@@ -32,9 +34,11 @@ largest; `codec.js`).
 **Query privacy (origin, destination, route).**
 - *Content.* A SimplePIR query is `A·s + e + Δ·u_j`. Under LWE (n = 1024, q = 2^32,
   σ = 6.4: SimplePIR's parameter set) it is computationally indistinguishable from
-  uniform, so it reveals nothing about j. Each XOR-PIR server alone receives a uniform
-  random vector, so its view is independent of j information-theoretically, given
-  non-collusion.
+  uniform, so it reveals nothing about j. The secret s and noise e come straight from
+  the platform CSPRNG (`crypto.getRandomValues`); the seeded generator in `random.js`
+  only expands the public matrix A and refuses to run without a seed. With the optional
+  XOR backend, each server alone receives a uniform random vector, so its view is
+  independent of j information-theoretically, given non-collusion.
 - *Which cells.* The choice of the K cells is a fixed public policy
   (`Client.plan`: corridor / backbone / hybrid) applied by every client. It is never
   revealed, because only the PIR queries leave the client.
@@ -51,6 +55,11 @@ largest; `codec.js`).
   arrival, padded with dummy queries (`schedule.js`). Rerouting, leaving the route, and
   nearing the destination do not change the count or the timing (tested). Rerouting uses
   only the roads fetched at the start, so it never triggers extra roads queries.
+- A traffic update never triggers a query. The client learns of it only at its next
+  scheduled check, which looks the same as a check where nothing changed (tested for
+  `Client.refresh`). Querying right after an update would let the server link the client
+  to the area that changed, even though each query hides its index; the demo used to do
+  this and now follows the schedule.
 - SimplePIR hint patches after a traffic update are broadcast to every client; receiving
   them is not a choice the client makes.
 
@@ -85,8 +94,9 @@ largest; `codec.js`).
   more columns than rows), and traffic patches reveal what changed. Map and traffic data
   are treated as public here. Symmetric PIR, the proposal's stretch goal, would be needed
   to hide them.
-- **Collusion** between the two traffic servers breaks traffic-query privacy (the roads
-  database stays private, since it uses single-server SimplePIR).
+- **Collusion**, only if traffic is switched to the optional two-server XOR backend
+  (`traffic: 'xor'`): colluding servers learn which traffic cells were queried. The
+  default (SimplePIR for both databases) needs no non-collusion assumption.
 - **Malicious servers** returning wrong data are out of scope (honest but curious).
 
 ## Incremental PIR: what we do and how it relates to prior work
@@ -101,8 +111,11 @@ We take a simpler route that gives the same asymptotic property for our workload
 1. **Separate what changes from what doesn't.** Road geometry (large, static) and
    traffic weights (small, volatile) live in different databases. An incident never
    touches the roads database or its hint.
-2. **Two-server PIR for the volatile part.** It has no preprocessing at all, so an
-   update is a memory write: microseconds (`update_cost.csv`).
+2. **A cheap PIR for the volatile part.** The traffic database is small and mostly
+   zero bytes (normal speed), so its SimplePIR hint is about 1.5 MB on the Bay Area map
+   and builds in about 12 ms; an update is a hint patch. The optional two-server backend
+   has no preprocessing at all, so an update there is a memory write
+   (`update_cost.csv`).
 3. **Linear hint patching for SimplePIR.** SimplePIR's hint is linear in the database:
    `H = D·A`. Changing entry `D[r][c]` by δ changes only row r of H, by `δ·A[c]`. The
    server patches its hint in O(n) per changed byte, and broadcasts `(r, c, δ)` triples

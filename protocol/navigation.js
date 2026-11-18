@@ -6,9 +6,11 @@
 //   Roads DB    static road geometry per cell. Large, rarely changes. Default backend is
 //               SimplePIR: one hint download, then cheap single-server queries.
 //   Traffic DB  one byte per road segment per cell. Small, changes constantly. Default
-//               backend is two-server XOR PIR, which needs no preprocessing, so an update
-//               costs only the bytes it rewrites. SimplePIR is also supported here; it
-//               patches its hint incrementally and broadcasts the patch to every client.
+//               backend is SimplePIR too, so the whole protocol needs only one
+//               honest-but-curious server: an update patches the hint incrementally and
+//               the patch is broadcast to every client. Two-server XOR PIR is optional
+//               (`traffic: 'xor'`): no preprocessing at all, but private only if the two
+//               servers don't collude.
 //
 // Backbone: the arterial roads (motorway, trunk, primary) and their traffic are public
 // and downloaded whole by every client, so fetching them reveals nothing. They carry
@@ -75,7 +77,7 @@ class Store {
 export class Server {
   // `deferHint`: build the roads store without its SimplePIR hint; the caller must set
   // server.roads.db.hint (computeHint over the same db) before calling publicParams.
-  constructor(graph, part, { roads: roadScheme = 'simplepir', traffic: trafficScheme = 'xor', perColumn = 1, deferHint = false } = {}) {
+  constructor(graph, part, { roads: roadScheme = 'simplepir', traffic: trafficScheme = 'simplepir', perColumn = 1, deferHint = false } = {}) {
     this.graph = graph;
     this.part = part;
     this.edgeIds = part.cells.map(cellEdgeIds);
@@ -281,6 +283,26 @@ export class Client {
       queries: fetched.map(r => ({ secret: r.cell, view: r.display })),
       nodes: local.nodes, s, t, route,
       timings: { roads: t1 - t0, traffic: t2 - t1, route: t3 - t2 },
+    };
+  }
+
+  // A scheduled traffic check for the current trip: exactly K traffic queries for the
+  // trip's K cells, plus the public backbone traffic, then a local reroute over the roads
+  // fetched at the start. No roads queries. The caller runs this every T seconds whether
+  // or not traffic changed, so the server can't tell a reroute from a quiet check.
+  refresh(server, o, d) {
+    if (!this.cells) return null;
+    const t0 = now();
+    const trafficRecs = this.fetchTraffic(server, this.cells);
+    if (this.lastRoadRecs.includes(this.backbone)) trafficRecs.push({ cell: 'backbone', bytes: server.backboneTraffic() });
+    this.local = this.assemble(this.lastRoadRecs, new Map(trafficRecs.map(r => [r.cell, r.bytes])));
+    this.lastTraffic = trafficRecs;
+    const { s, t, route } = this.route(this.local, o, d);
+    return {
+      cells: this.cells,
+      queries: trafficRecs.filter(r => r.cell !== 'backbone').map(r => ({ secret: r.cell, view: r.display })),
+      nodes: this.local.nodes, s, t, route,
+      timings: { traffic: now() - t0 },
     };
   }
 }

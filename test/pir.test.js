@@ -77,3 +77,8 @@ test('SimplePIR hint built later in row blocks (as the demo\'s workers do) equal
     H.set(spir.computeHint({ D: D.slice(r0 * cols, r1 * cols), rows: r1 - r0, cols, n, A }), r0 * n);
   assert.deepEqual(H, full.hint);
 });
+
+test('the deterministic generator refuses to run without a public seed (secrets use the CSPRNG)', async () => {
+  const { prg } = await import('../protocol/random.js');
+  assert.throws(() => prg());
+});

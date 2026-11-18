@@ -151,12 +151,42 @@ function placeLabels(pixels, size) {
   }).join('');
 }
 
+// Starting a trip: K roads queries + K traffic queries for the planned cells.
 function trip() {
   if (!state.o || !state.d || !ready) return;
   state.trip = client.trip(server, state.o, state.d, state.K);
+  Object.assign(state, { checks: 0, nextCheck: performance.now() + CHECK_S * 1000 });
+  setOracle();
+}
+
+// Ground truth for the stretch readout. Uses the server's full graph, never the client's view.
+function setOracle() {
   const { s, t } = state.trip;
-  // Ground truth for the stretch readout. Uses the server's full graph, never the client's view.
   state.oracle = dijkstra(graph.edges.map(e => ({ u: e.u, v: e.v, w: e.weight })), s, t);
+}
+
+// Scheduled traffic checks (protocol/schedule.js). While a trip is open, the client sends
+// exactly K traffic queries every CHECK_S seconds, whether or not traffic changed, and
+// reroutes locally over the roads it already has. A slowdown never triggers a query of its
+// own, so query timing can't link the client to the area that changed. A real client
+// would check every T = 30 s; the demo shortens it so you don't have to wait.
+const CHECK_S = 5;
+setInterval(() => {
+  if (!ready || !state.trip) return;
+  if (performance.now() >= state.nextCheck) {
+    state.trip = client.refresh(server, state.o, state.d);
+    state.checks++;
+    state.nextCheck += CHECK_S * 1000;
+    setOracle();
+    render();
+  } else renderSchedule();
+}, 250);
+
+function renderSchedule() {
+  const left = Math.max(0, Math.ceil((state.nextCheck - performance.now()) / 1000));
+  $('schedule').textContent = !ready || !state.trip ? ''
+    : `${state.checks ? `traffic check ${state.checks}: ${state.K} traffic queries` : `trip start: ${state.K} roads + ${state.K} traffic queries`}`
+      + ` · next check in ${left} s, sent on schedule whether or not traffic changed`;
 }
 
 function renderMap() {
@@ -198,7 +228,7 @@ function renderServer() {
   $('balanced').classList.toggle('is-on', state.balanced);
   if (!ready) return;
   const t = state.trip, N = part.cells.length;
-  const hint = server.roads.db.hint.byteLength;
+  const hint = server.roads.db.hint.byteLength + server.traffic.db.hint.byteLength;
   $('db').textContent = `${N} records · every response padded to the largest, ${server.recordBytes.toLocaleString()} B`
     + ` (median record ${server.medianBytes.toLocaleString()} B) · one-time hint ${(hint / 1e6).toFixed(1)} MB`
     + (state.buildMs ? `, built in ${(state.buildMs / 1000).toFixed(1)} s` : '');
@@ -223,6 +253,7 @@ function renderServer() {
   $('num-inc').textContent = c.incremental;
   $('num-full').textContent = c.rebuild;
   $('update-note').textContent = state.note || 'No traffic updates yet.';
+  renderSchedule();
 }
 
 function render() {
@@ -242,8 +273,7 @@ function reportSlowdown([x, y]) {
   if (!ids.length) return;
   const dirty = server.setWeights(ids, 6);
   state.note = `Slowdown on ${ids.length} road segments: rewrote traffic records ${dirty.join(', ')} (${dirty.length} of ${part.cells.length}).`
-    + (state.d ? ' The client re-routed with a fresh K-record query (roads + traffic), which looks like any other.' : '');
-  trip();
+    + (state.trip ? ' The client sees it at its next scheduled traffic check, which looks like every other check.' : '');
 }
 
 const toMap = event => {
@@ -331,8 +361,8 @@ $('clear').addEventListener('click', () => {
   const ids = graph.edges.filter(e => e.weight !== e.base).map(e => e.id);
   if (!ids.length) return;
   const dirty = server.setWeights(ids, 1);
-  state.note = `Traffic cleared: rewrote ${dirty.length} of ${part.cells.length} records.`;
-  trip();
+  state.note = `Traffic cleared: rewrote ${dirty.length} of ${part.cells.length} records.`
+    + (state.trip ? ' The client sees it at its next scheduled traffic check.' : '');
   render();
 });
 

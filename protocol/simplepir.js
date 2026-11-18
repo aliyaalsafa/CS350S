@@ -20,7 +20,7 @@
 //
 // All arithmetic is mod 2^32: Uint32Array storage plus Math.imul, which wraps for free.
 
-import { prg, gaussian } from './random.js';
+import { prg, gaussian, randomU32 } from './random.js';
 
 export const N_LWE = 1024; // LWE secret dimension (SimplePIR's parameter set)
 export const SIGMA = 6.4; // noise standard deviation (SimplePIR's parameter set)
@@ -109,8 +109,8 @@ export function client(params, hint) {
 // Build a query for record `index`. view is all the server receives.
 export function query(cl, index) {
   const { cols, n, A } = cl;
-  const s = new Uint32Array(n), next = prg();
-  for (let k = 0; k < n; k++) s[k] = next();
+  // The secret must be unpredictable, so it comes straight from the platform CSPRNG.
+  const s = randomU32(n);
   const col = Math.floor(index / cl.perColumn);
   const qu = new Uint32Array(cols);
   for (let c = 0; c < cols; c++) {

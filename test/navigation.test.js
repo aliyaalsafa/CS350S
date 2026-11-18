@@ -88,3 +88,29 @@ test('balanced cells stay valid rectangles when some nodes lie outside the map',
     for (const { rect: [x0, y0, x1, y1] } of part.cells) assert.ok(x1 >= x0 && y1 >= y0 && x0 >= 0 && x1 <= graph.width);
   }
 });
+
+test('a scheduled traffic check sends exactly K traffic queries, no roads queries, and picks up a jam', () => {
+  const graph = fresh(), part = partition(graph, 16, true);
+  const server = new Server(graph, part), client = new Client(part, server.publicParams());
+  const first = client.trip(server, O, D, 16);
+  const shape = () => server.log.map(q => `${q.db}:${q.server}:${q.up}:${q.down}`).join('|');
+  server.log.length = 0;
+  client.refresh(server, O, D); // quiet check: nothing changed
+  const quiet = shape();
+  assert.equal(server.log.filter(q => q.db === 'traffic').length, 16);
+  assert.equal(server.log.filter(q => q.db === 'roads').length, 0);
+  // Jam the middle of the route; the next check must look the same and reroute.
+  const on = new Set(first.route.path.slice(5, -5));
+  server.setWeights(graph.edges.filter(e => on.has(e.u) && on.has(e.v)).map(e => e.id), 20);
+  server.log.length = 0;
+  const next = client.refresh(server, O, D);
+  assert.equal(shape(), quiet);
+  assert.notDeepEqual(next.route.path, first.route.path);
+  assert.ok(Math.abs(next.route.cost - oracle(graph, next.s, next.t).cost) < 1e-6 * next.route.cost);
+});
+
+test('the default server needs only one server: no store uses two-server PIR', () => {
+  const graph = fresh(), part = partition(graph, 16, true), server = new Server(graph, part);
+  assert.equal(server.roads.scheme, 'simplepir');
+  assert.equal(server.traffic.scheme, 'simplepir');
+});

@@ -3,14 +3,13 @@
 // prg(seed) is a fast deterministic 32-bit generator (xoshiro128**) used to expand the
 // public matrix A from a seed. A production SimplePIR expands A with AES-CTR; A is public,
 // so this choice affects only how closely A models a uniform matrix, not secrecy.
-// prg() with no seed seeds itself from the platform CSPRNG, and is used for client
-// secrets and noise. That is adequate for a research prototype; a deployment would draw
-// secrets directly from a CSPRNG or a vetted stream cipher.
+// Everything secret (SimplePIR secrets, noise, XOR-PIR vectors, dummy-query choices)
+// comes from the platform CSPRNG (crypto.getRandomValues), never from prg().
 
 export function prg(seed) {
+  if (seed === undefined) throw new Error('prg needs a public seed; use randomU32 for secrets');
   const st = new Uint32Array(4);
-  if (seed === undefined) crypto.getRandomValues(st);
-  else {
+  {
     // splitmix32 to spread a small seed over the 128-bit state
     let x = seed >>> 0;
     for (let i = 0; i < 4; i++) {
@@ -42,6 +41,13 @@ function uniform() {
 
 export function gaussian(sigma) {
   return Math.round(sigma * Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform()));
+}
+
+// n uniform 32-bit words from the CSPRNG (getRandomValues fills at most 64 KiB per call).
+export function randomU32(n) {
+  const out = new Uint32Array(n);
+  for (let i = 0; i < n; i += 16384) crypto.getRandomValues(out.subarray(i, Math.min(n, i + 16384)));
+  return out;
 }
 
 export function randomBytes(n) {
