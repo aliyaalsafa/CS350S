@@ -89,6 +89,8 @@ PLACES = {
 }
 # The Bay Area map (--out bayarea.json): San Francisco down to San Jose. Hospitals are
 # again the sensitive destinations.
+# Every place must lie inside the map: the search is bounded to it, so a place just outside
+# (Ocean Beach, Pacifica) comes back as some unrelated match inside.
 BAYAREA_PLACES = {
     "ferry building": "Ferry Building, San Francisco",
     "fisherman's wharf": "Pier 39, San Francisco",
@@ -97,14 +99,12 @@ BAYAREA_PLACES = {
     "oracle park": "Oracle Park",
     "chase center": "Chase Center, San Francisco",
     "golden gate park": "Golden Gate Park, San Francisco",
-    "ocean beach": "Ocean Beach, San Francisco",
     "twin peaks": "Twin Peaks, San Francisco",
     "mission dolores": "Mission Dolores",
     "ucsf parnassus": "505 Parnassus Avenue, San Francisco",
     "sf general hospital": "Zuckerberg San Francisco General Hospital",
     "sfo": "San Francisco International Airport",
     "daly city": "Serramonte Center, Daly City",
-    "pacifica": "Pacifica, California",
     "half moon bay": "Half Moon Bay, California",
     "downtown san mateo": "Central Park, San Mateo",
     "downtown redwood city": "Courthouse Square, Redwood City",
