@@ -243,6 +243,7 @@ function stop() {
   clearInterval(checkTimer);
   clearTimeout(driveTimer);
   open = drive = null;
+  newest = 0; // also drops a trip that was queued but has not started
 }
 
 // ---- traffic -----------------------------------------------------------------------------

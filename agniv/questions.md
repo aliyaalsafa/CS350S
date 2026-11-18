@@ -341,6 +341,10 @@ slow cores in power-saver mode), but its cells fill in one by one as answers arr
 ## Not done
 
 - Private traffic reporting, private destination search, map tiles.
-- A hintless single-server scheme; multi-level overlay; batch PIR.
+- A hintless single-server scheme; cells with short borders; batch PIR.
 - A real network between client and server; real traffic traces.
 - Comparison against the numbers reported by HPRoP and Wu et al.
+
+Modelling shortcuts that a real system would have to remove: every road is two-way and
+has one weight for both directions; there are no turn costs or restrictions; a closed
+road can only be marked 33 times slower, not removed; trips are uniform at random.

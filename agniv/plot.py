@@ -107,6 +107,25 @@ if rows:
     ax.legend(fontsize=7, loc='lower right')
     save(fig, 'fig_drives_bayarea.png')
 
+# A client holding the whole map, in busy traffic: travel time against bytes per period.
+rows = load('fullmap.csv')
+if rows:
+    fig, ax = plt.subplots(figsize=(4.6, 3.0))
+    for flag, label, color in [(1, 'with the public arterial traffic file', BLUE), (0, 'private queries only', ORANGE)]:
+        rs = sorted([r for r in rows if r['arterialFile'] == flag], key=lambda r: r['privateQueriesPerPeriod'])
+        xs = [max(r['bytesPerPeriodDense'] / 1e3, .5) for r in rs]  # the client told nothing sits at the left edge
+        ys = [r['meanVsOracle'] for r in rs]
+        ax.errorbar(xs, ys, yerr=[[r['meanVsOracle'] - r['ci95Low'] for r in rs], [r['ci95High'] - r['meanVsOracle'] for r in rs]], fmt='-o', color=color, label=label, capsize=2, linewidth=1.6)
+        for r, x, y in zip(rs, xs, ys):
+            k = int(r['privateQueriesPerPeriod'])
+            ax.annotate('told nothing' if r['client'] == 'blind' else f'K = {k}', (x, y), xytext=(0, 7), textcoords='offset points', ha='center', fontsize=7, color=MUTED)
+    ax.axhline(1, color=INK, linestyle='--', linewidth=1.2)
+    ax.set_xscale('log')
+    ax.set_xlabel('client kB per 30 s period (two-server queries, traffic that does not compress)')
+    ax.set_ylabel(f"travel time ÷ all-knowing driver\n(mean, 95% CI, n = {int(rows[0]['drives'])})")
+    ax.legend(fontsize=7, loc='upper right')
+    save(fig, 'fig_fullmap.png')
+
 # Scaling. Coverage of the arterial backbone against K, and the exact overlay.
 rows = load('coverage.csv')
 if rows:

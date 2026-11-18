@@ -15,6 +15,7 @@ the setup, the method of each experiment, the figures, and the limits.
 | `shard.js` | What does relaxing privacy to IP-geolocation granularity buy? | `shard*.csv` |
 | `traffic_rate.js` | Can traffic be single-server? What do hint patches cost a client? | `traffic_*.csv` |
 | `drives.js`, `drives_merge.js` | Does live traffic help real drives? What if the client held the whole map? (263 Bay Area drives) | `drives_*.csv` |
+| `fullmap.js` | With the whole map downloaded, how many private traffic queries are needed, in busy traffic? | `fullmap*.csv` |
 | `overlay.js`, `coverage.js` | Can the public layer be exact? How does coverage grow with K? | `overlay*.csv`, `coverage.csv` |
 | `e2e.js`, `scale.js` | Trip latency on a phone network; server cost; larger maps | `e2e*.csv`, `server_cost.csv`, `scale*.csv` |
 | `params.js` | Are the SimplePIR parameters correct for our database sizes? | `params.csv` |

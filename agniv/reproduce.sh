@@ -24,4 +24,12 @@ fi
 node agniv/drives_merge.js
 rm -f agniv/results/drives_part*.csv
 
+if [ "$Q" = "--quick" ]; then
+  node agniv/fullmap.js --quick
+else
+  for i in 0 1 2 3 4 5 6 7; do node agniv/fullmap.js --drives=240 --part=$i/8 & done
+  wait
+fi
+node agniv/fullmap.js --merge
+
 python3 agniv/plot.py
