@@ -10,20 +10,42 @@ Where an answer is an argument and not a measurement, it says so.
 
 ## The short version
 
-**Two things we were missing.**
+**Three things we were missing.**
 
 1. *The map is small and public.* The whole Bay Area road graph is 4.6 MB, 2.7 MB
    gzipped. What a client of our protocol must download first, the two SimplePIR hints
-   and the backbone, is 21.9 MB. A client that
-   downloads the map and then listens to a traffic broadcast reveals nothing at all. When
-   traffic is sparse it uses fewer bytes per drive than every PIR configuration we
-   measured, and fewer in total than the default from the first drive. PIR starts to pay
-   only when the data is too large to download or changes too fast to broadcast.
-   [`amortize.js`; `scale.csv` from `e2e.js`]
-2. *Nobody has said where traffic comes from.* Live traffic is built from drivers'
+   and the backbone, is 21.9 MB. [`amortize.js`]
+2. *So is the traffic.* In a synthetic rush hour with 12% of roads slowed and 4,000
+   roads changing every 30 s, the traffic for the whole Bay Area gzips to 17 kB per
+   period, about 2 MB per hour of driving. Eight private queries per period cost 7.8 kB
+   with two servers and 44 kB with SimplePIR. [`churn.js`]
+3. *Nobody has said where traffic comes from.* Live traffic is built from drivers'
    phones reporting their positions. Our clients hide their positions. The demo's
    "report slowdown" button stands in for a data source the protocol does not have.
-   This needs private aggregation, and we have not designed it. (Argument.)
+   (Argument; a sketch is under Traffic.)
+
+Points 1 and 2 together: a client that downloads its region's map and subscribes to
+its region's traffic reveals only the region and needs no cryptography. It uses less
+bandwidth than our single-server protocol both when traffic is sparse and in the rush
+hour (17 kB per period against 45 to 77 kB, and 2.7 MB up front against 21.9 MB). Only
+traffic that does not compress at all would cost it more per period (242 kB). The progress report
+proposes relaxing privacy to exactly that granularity. **Under the relaxed threat model,
+at metro scale, the problem is solved without PIR.**
+
+What still justifies PIR, in order of how well our design fits:
+
+- *Hiding the region too.* Then the database is a state or a country, which cannot be
+  downloaded or broadcast. This is where our evaluation should be, and is not.
+- *A provider that will not hand out its data.* Real traffic feeds are proprietary. If
+  clients may not download them, private retrieval that also protects the database
+  (symmetric PIR) is the only private option. `docs/design-notes.md` lists database
+  privacy as a non-goal; it may be the goal that makes the project necessary. It rules
+  out SimplePIR as it stands (the hint gives the database away) and is cheap in the
+  two-server store: if both servers add the same pseudorandom mask to their answers,
+  the masks cancel and a client that follows the protocol learns one record and
+  nothing else. (Argument; not implemented, and a client that deviates needs more.)
+- *Traffic too dense to broadcast.* Not at metro scale: even a vector that does not
+  compress at all is 242 kB per period.
 
 **How this scales.**
 
@@ -66,7 +88,10 @@ where traffic comes from, and what the client does when a trip leaves its map pa
 
 ### Why not just download the map?
 
-At this scale, you should. Client bytes for a median drive (25 minutes, 51 traffic
+At this scale, you should. In one sense our client already does: `docs/design-notes.md`
+observes that SimplePIR's hint H = D·A reveals the database D, since A is public. With
+1,024 cells A is square, so the 19.7 MB roads hint is the 4.9 MB roads database in
+another form, four times larger. Client bytes for a median drive (25 minutes, 51 traffic
 periods), with public files gzipped in transit [`amortize.csv`]:
 
 | design | once, up front | per drive |
@@ -87,6 +112,23 @@ how dense and how fast traffic is, not on the road data. The last two rows follo
 that: the roads are static and public, so download them, and use PIR only for the part
 that changes. With dense traffic that design costs 2.1 MB per drive (two-server) against
 12.6 MB for refetching everything, with no roads hint.
+
+Where real traffic falls between the two cases matters, so we modelled a rush hour
+[`traffic_model.js`, `churn.js`]: 60 congested arterial corridors and 150 local
+incidents at any time, 12% of roads slowed, 4,000 roads changing per period.
+
+| per 30 s period, one client | bytes |
+|---|---|
+| refetch all traffic, gzipped | 17.1 kB |
+| receive the list of changed roads | 20.1 kB |
+| refetch arterial traffic only, gzipped | 5.6 kB |
+| 8 private queries, two servers | 7.8 kB |
+| 8 private queries, SimplePIR | 44.3 kB |
+
+Refetching everything is cheaper than SimplePIR queries and within about 2× of
+two-server queries. The model is synthetic and one byte per road; a real feed with a
+speed per direction on every major road would be denser, but the arithmetic leaves a
+lot of room: 242 kB per period is the ceiling.
 
 ### When does PIR win on the one-time download?
 
@@ -213,6 +255,20 @@ What a user may read as "not updating" is by design since `4f12791`: a client le
 a slowdown at its next scheduled check (5 s in the demo, 30 s in the protocol), never
 at the moment it is reported.
 
+### Where would traffic come from?
+
+Not designed; this is a sketch. Today's traffic is drivers' phones reporting position
+and speed, which is exactly what our clients hide. The reporting side needs the mirror
+image of private reads: a private *write*. With the two non-colluding servers already
+assumed for two-server traffic, a client can add its speed reading to one road's
+counter without either server learning which road, using a distributed point function
+(the technique behind Riposte), and the servers publish only per-road sums. Two things
+make this harder than it sounds. A road with one car on it at 3 a.m. is a sum over one
+driver, so sums need a minimum count or added noise before release. And a client can
+lie, so each report needs a proof that it is one in-range reading (the problem Prio
+solves for aggregate statistics). Until this exists, the system depends on a traffic
+feed collected from people who are not using it. (Argument.)
+
 ### Can traffic be single-server?
 
 Not by patching SimplePIR hints. One 300 m incident changes 54 road segments in 2 cells.
@@ -296,7 +352,25 @@ egress [`server_cost.csv`]:
 Plus $1,944 per million new clients for the hints, against $243 for the map. Egress
 dominates. Compute is single-threaded JavaScript on a throttled laptop.
 
+With roads downloaded and only traffic behind PIR, a period costs the server 8 answers
+over a 0.37 MB database: 8.5 ms with two servers (0.53 ms per answer per server), about
+1 core-second per hour of driving. One core then serves a few thousand concurrent
+drivers.
+
 ## Scaling
+
+### What would hiding the region cost at national scale?
+
+Take the design above (roads downloaded by region, traffic by PIR) and refuse to name
+the region for traffic. The US road graph is about 120 times this extract, so the
+traffic database is about 44 MB. At the scan rate measured here (375 MB/s), one answer
+takes 0.12 s and a client's 8 queries per period take about 1 core-second every 30 s:
+one core serves about 30 drivers. The SimplePIR paper reports about 10 GB/s per core
+for a native implementation, which would make that several hundred drivers per core.
+Either way the server's work grows with the size of the country times the number of
+drivers, which is the price of not naming a region. Naming one (the IP-level
+relaxation) cuts the scan by the number of regions and, as shown above, also removes
+the need for PIR. (Arithmetic from measured rates; not run.)
 
 ### How would this cover a state or a country?
 

@@ -88,8 +88,9 @@ async function setup(balanced) {
   part = partition(graph, cells, balanced);
   const next = new Server(graph, part, { deferHint: true }), db = next.roads.db;
   // The hint depends only on the roads database, so a revisit can reuse the last one.
-  const slot = `${file}:${balanced ? 'balanced' : 'grid'}`, signature = `${db.rows}x${db.cols}x${db.n}:${db.seed}:${checksum(db.D)}`;
-  const cached = await cacheGet(slot);
+  // Only the default (balanced) partition is kept: a uniform grid's hint is four times larger.
+  const slot = `${file}:balanced`, signature = `${db.rows}x${db.cols}x${db.n}:${db.seed}:${checksum(db.D)}`;
+  const cached = balanced ? await cacheGet(slot) : null;
   let hintFrom = 'cache';
   if (cached?.signature === signature && cached.hint.length === db.rows * db.n) db.hint = cached.hint;
   else {
@@ -97,7 +98,7 @@ async function setup(balanced) {
     const ops = db.rows * db.cols * db.n;
     post('progress', { stage: 'hint', done: 0, ops });
     db.hint = await parallelHint(db, done => post('progress', { stage: 'hint', done, ops }));
-    cachePut(slot, { signature, hint: db.hint });
+    if (balanced) cachePut(slot, { signature, hint: db.hint });
   }
   server = next;
   client = new Client(part, server.publicParams());

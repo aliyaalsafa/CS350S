@@ -8,6 +8,7 @@ Q="${1:-}"
 node agniv/params.js $Q
 node agniv/amortize.js $Q
 node agniv/traffic_rate.js $Q
+node agniv/churn.js $Q
 node agniv/overlay.js $Q
 node agniv/coverage.js $Q
 node agniv/e2e.js $Q

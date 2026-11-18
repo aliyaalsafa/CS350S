@@ -5,11 +5,12 @@
 //   node agniv/fullmap.js --merge          (join fullmap_part*.csv and summarise)
 //
 // questions.md argues for downloading the road map and using PIR for traffic alone.
-// drives.js tested that with one jam per drive. Here traffic is busy: about 150 incidents
-// are active across the Bay Area at any time (200 to 600 m, 2 to 8 times slower, half of
-// them centred on an arterial), each lasting 10 periods on average, with new ones
-// appearing as old ones clear. Every client drives the same trips through the same
-// traffic and differs only in what it is told:
+// drives.js tested that with one jam per drive. Here traffic is a rush hour. At any time
+// the Bay Area has 60 congested corridors (the arterial roads within 1 to 3 km of a point,
+// 2 to 5 times slower, lasting 20 periods on average) and 150 local incidents (every road
+// within 200 to 600 m, 4 to 8 times slower, lasting 10 periods), with new ones appearing
+// as old ones clear. Every client drives the same trips through the same traffic and
+// differs only in what it is told:
 //   oracle           every road's true weight, every period (not private)
 //   K, arterial      per period: traffic for the next K cells on its route (K private
 //                    queries) and, if `arterial`, the public file of all arterial traffic
@@ -22,7 +23,7 @@ import { join } from 'node:path';
 import { partition } from '../protocol/graph.js';
 import { factorToCode, codeToFactor } from '../protocol/codec.js';
 import { nearest } from '../protocol/navigation.js';
-import { rng } from '../data/synthetic.js';
+import { rushHour } from './traffic_model.js';
 import { loadMap, randomTrips, writeCsv, arg, fastOracle, bootstrap, median, mean, quantile, RESULTS, QUICK } from './lib.js';
 
 const VARIANTS = [['oracle'], ['blind', 0, false], ...[0, 2, 4, 8, 16].map(K => [`K${K}_arterial`, K, true]), ...[2, 4, 8, 16].map(K => [`K${K}`, K, false])];
@@ -47,45 +48,14 @@ if (process.argv.includes('--merge')) {
   process.exit(0);
 }
 
-const T = 30, SPEED = 13, START_K = 16, ACTIVE = 150, LIFE = 10;
+const T = 30, SPEED = 13, START_K = 16;
 const DRIVES = +arg('drives', QUICK ? 8 : 120), [PART, PARTS] = arg('part', '0/1').split('/').map(Number);
 const graph = loadMap('bayarea.json'), part = partition(graph, 1024, true), truth = fastOracle(graph);
 const believed = { nodes: graph.nodes, edges: graph.edges.map(e => ({ u: e.u, v: e.v, weight: e.base })) }, guess = fastOracle(believed);
-const arterials = graph.edges.filter(e => e.arterial), allNodes = Object.fromEntries(graph.nodes.map((p, i) => [i, p]));
+const traffic = rushHour(graph), arterials = graph.edges.filter(e => e.arterial), allNodes = Object.fromEntries(graph.nodes.map((p, i) => [i, p]));
 const edgesAt = graph.nodes.map(() => []);
 for (const e of graph.edges) { edgesAt[e.u].push(e); edgesAt[e.v].push(e); }
 const hop = (a, b) => Math.min(...edgesAt[a].filter(e => e.u === b || e.v === b).map(e => e.weight));
-
-// Roads within r of a point, through a grid of road midpoints.
-const BIN = 500, cols = Math.ceil(graph.width / BIN), bins = new Map();
-const mid = e => [(graph.nodes[e.u][0] + graph.nodes[e.v][0]) / 2, (graph.nodes[e.u][1] + graph.nodes[e.v][1]) / 2];
-for (const e of graph.edges) { const [x, y] = mid(e), k = Math.floor(y / BIN) * cols + Math.floor(x / BIN); (bins.get(k) ?? bins.set(k, []).get(k)).push(e); }
-function near([x, y], r) {
-  const out = [];
-  for (let j = Math.floor((y - r) / BIN); j <= Math.floor((y + r) / BIN); j++) for (let i = Math.floor((x - r) / BIN); i <= Math.floor((x + r) / BIN); i++)
-    for (const e of bins.get(j * cols + i) ?? []) { const [mx, my] = mid(e); if (Math.hypot(mx - x, my - y) < r) out.push(e); }
-  return out;
-}
-
-// The traffic of one drive: the same sequence of incidents for every client.
-function traffic(seed) {
-  const random = rng(seed);
-  let active = [], jammed = [];
-  const spawn = () => {
-    const e = random() < .5 ? arterials[Math.floor(random() * arterials.length)] : graph.edges[Math.floor(random() * graph.edges.length)];
-    return { roads: near(graph.nodes[e.u], 200 + 400 * random()), factor: [2, 4, 8][Math.floor(random() * 3)] };
-  };
-  const apply = () => {
-    for (const e of jammed) e.weight = e.base;
-    jammed = [];
-    for (const { roads, factor } of active) for (const e of roads) { if (e.weight === e.base) jammed.push(e); e.weight = Math.max(e.weight, e.base * factor); }
-  };
-  return {
-    start() { active = Array.from({ length: ACTIVE }, spawn); apply(); },
-    step() { active = active.filter(() => random() > 1 / LIFE); while (active.length < ACTIVE) active.push(spawn()); apply(); },
-    clear() { active = []; apply(); },
-  };
-}
 
 // One drive for one client. Returns travel time in seconds.
 function drive(s, t, seed, [name, K, arterial]) {
@@ -99,6 +69,7 @@ function drive(s, t, seed, [name, K, arterial]) {
   };
   const route = from => (oracle ? truth : guess)(from, t)?.path;
   world.start();
+  if (oracle) slowed.push(world.share());
   let path = guess(s, t).path, partial, elapsed = 0; // everyone starts from the free-flow route
   if (!oracle) learn(path, K ? START_K : 0);
   path = route(s) ?? path;
@@ -121,7 +92,7 @@ function drive(s, t, seed, [name, K, arterial]) {
   return elapsed;
 }
 
-const rows = [];
+const rows = [], slowed = [];
 const trips = randomTrips(graph, DRIVES, { seed: 51, minKm: 4, maxKm: 25 });
 for (const [index, [o, d, km]] of trips.entries()) {
   if (index % PARTS !== PART) continue;
@@ -132,4 +103,5 @@ for (const [index, [o, d, km]] of trips.entries()) {
   rows.push(row);
   if (rows.length % 5 === 0) console.log(`part ${PART}: ${rows.length} drives`);
 }
+console.log(`${(100 * mean(slowed)).toFixed(1)}% of road segments are slowed at departure, on average`);
 writeCsv(`fullmap_part${PART}.csv`, rows);

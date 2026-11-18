@@ -90,7 +90,23 @@ alone (the cells its route enters next, plus the public arterial traffic). It is
 simulated directly on the graph: a traffic record gives it the true factor of each road
 in that cell, as one byte, and it routes over the full map with what it knows.
 
-### 5. An exact public layer (`overlay.js`, `coverage.js`)
+### 5. A rush hour, and a client that holds the whole map (`traffic_model.js`, `churn.js`, `fullmap.js`)
+
+The traffic model keeps 60 congested corridors (arterial roads within 1 to 3 km of a
+point, 2 to 5 times slower, mean life 20 periods) and 150 local incidents (all roads
+within 200 to 600 m, 4 to 8 times slower, mean life 10 periods) active at all times;
+about 12% of roads are slowed. `churn.js` runs it for 600 periods and measures, per
+period, how many roads change their traffic byte and how large the traffic vector is
+gzipped. `fullmap.js` drives 160 trips of 4 to 25 km through it with clients that hold
+the full road map and differ only in what traffic they are told each period: the next
+K cells on their route (K private queries), the public arterial file, both, or nothing.
+A client keeps the last value it was told for a road. The reference is a driver told
+every road's true weight every period; it re-plans greedily and cannot see the future,
+so a client can occasionally beat it.
+
+![Travel time against bytes per period, for a client with the whole map](results/fig_fullmap.png)
+
+### 6. An exact public layer (`overlay.js`, `coverage.js`)
 
 For each cell we compute shortest distances between all pairs of its border nodes
 using only roads inside the cell (one Dijkstra per border node), then route with
@@ -104,7 +120,7 @@ The overlay is exact on every trip (worst relative error 2.5 × 10⁻⁸, from 3
 floats). It is also about half the size of the map at every cell count from 64 to 4,096,
 so it is not a way to scale; see `questions.md`.
 
-### 6. Latency, server cost, larger maps (`e2e.js`, `scale.js`)
+### 7. Latency, server cost, larger maps (`e2e.js`, `scale.js`)
 
 Compute is the fastest of 9 runs per primitive, without prepared queries. Transfer time is bytes over three
 assumed links plus one round trip per step. Dollar figures use assumed list prices
@@ -113,7 +129,7 @@ rate; `scale.js` checks the extrapolation by scanning real databases of those si
 
 ![One-time download and server time as the map grows](results/fig_scale.png)
 
-### 7. The demo page (`pageperf.mjs`)
+### 8. The demo page (`pageperf.mjs`)
 
 Headless Chrome, 1280 × 900, three cold runs per configuration, each followed by a
 second visit in the same profile. "Ready" is the moment the page accepts a trip.
@@ -125,13 +141,13 @@ Headless Chrome has no GPU here, so frame times are pessimistic.
 
 - **One map, one metro.** Nothing here is measured at state or national scale; the
   larger sizes are synthetic databases and an extrapolation.
-- **Synthetic traffic.** One incident per drive, placed on the route. Real traffic is
-  continuous, correlated, and denser at rush hour; the sparse and dense cases bracket it
-  but do not measure it.
+- **Synthetic traffic.** Either one incident per drive placed on the route, or the
+  rush-hour model, whose parameters are ours and not fitted to data. Real traffic is
+  continuous and correlated, and real feeds carry a speed per direction.
 - **Uniform trips.** Real trips are shorter. That would raise coverage at a given K and
   lower the share of trips that cross a region boundary.
 - **JavaScript on a throttled laptop.** Server cost is an upper bound.
-- **A prototype overlay.** Experiment 5 does not run through PIR; its byte counts come
+- **Prototypes.** The overlay and the full-map client do not run through PIR; their byte counts come
   from message-size formulas.
 - **Small samples where runs are slow.** Coverage figures carry intervals about 10
   points wide; K90 is not a stable statistic at these sample sizes.

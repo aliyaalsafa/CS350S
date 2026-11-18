@@ -1,0 +1,2 @@
+periods,segments,slowedShare,changedMean,changedP90,deltaBytesMean,deltaBytesP90,vectorGzipMean,vectorGzipP90,arterialGzipMean,arterialGzipP90,vectorRaw,arterialRaw,twoServerQueryBytes,simplepirQueryBytes
+600,241612,0.120988,4022.6,5483,20113,27415,17131.8,17915,5629.26,5868,241612,32894,974,5532
