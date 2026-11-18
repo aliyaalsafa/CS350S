@@ -28,9 +28,11 @@ Where an answer is an argument and not a measurement, it says so.
 
 - Keep PIR for what cannot be downloaded: per-cell traffic, and road detail once the map
   is the size of a state or larger.
-- Replace the arterial backbone with an *exact* public overlay (customizable route
-  planning). On 118 trips it routes all of them optimally with 2 private cells at the
-  start; the backbone with 16 cells routes 92% and is optimal on 48%. [`overlay.js`]
+- An *exact* public overlay (customizable route planning) fixes route quality: on 118
+  trips it routes all of them optimally with 2 private cells at the start, where the
+  backbone with 16 cells routes 92% and is optimal on 48%. It does not fix size: on
+  rectangular cells the overlay is about half as large as the map itself, at every
+  cell size we tried. [`overlay.js`]
 - Stop patching SimplePIR hints for traffic. Every client must receive every patch, so
   it is a broadcast of all traffic at twice the size. [`traffic_rate.js`]
 
@@ -248,14 +250,30 @@ incident touches the cells it covers and nothing else: this is the same
 "cost proportional to what changed" property the proposal wants, obtained from the
 routing structure and not from the PIR scheme.
 
-What it does not buy is bytes. To follow the route turn by turn the client must still
-fetch each cell it drives through, on a fixed schedule: at most 3 new cells per 30 s
-period on this map, so 3 roads and 3 traffic queries every period. That is as many
-bytes per drive as today. What changes is that the number of private cells no longer
-depends on the trip's length, which is what a larger map needs.
+What it does not buy is bytes, in two ways.
 
-For a country, nest the overlay: publish only the top level, and fetch the overlay of
-the origin's and destination's regions privately. Not built.
+First, to follow the route turn by turn the client must still fetch each cell it drives
+through, on a fixed schedule: at most 3 new cells per 30 s period on this map, so 3
+roads and 3 traffic queries every period. That is as many bytes per drive as today.
+What changes is that the number of private cells no longer depends on the trip's length.
+
+Second, the overlay itself is large, and it does not shrink with coarser cells:
+
+| cells | border roads per cell (median) | overlay distances | gzipped |
+|---|---|---|---|
+| 64 | 111 | 1.68 MB | 1.05 MB |
+| 256 | 65 | 2.07 MB | 1.23 MB |
+| 1,024 | 33 | 2.23 MB | 1.17 MB |
+| 4,096 | 16 | 2.16 MB | 1.03 MB |
+
+The map is 4.6 MB (2.7 MB gzipped). A cell of n intersections has about 2.3·√n border
+roads here, so its table of pairwise distances has about as many entries as the cell
+has intersections, whatever n is. Nesting overlays therefore does not help: every level
+is about half the map. Making the overlay small needs cells with short borders (cuts
+along rivers and freeways, as routing engines use) or a hierarchy by road importance,
+which is what the arterial backbone already is. We tested neither.
+
+So the overlay is a correctness fix for the public layer, not a way to cover a country.
 
 The comparison is a routing prototype. It does not run through PIR, and its byte
 figures come from the message-size formulas.
