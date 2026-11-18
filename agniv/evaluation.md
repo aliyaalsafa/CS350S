@@ -97,7 +97,7 @@ point, 2 to 5 times slower, mean life 20 periods) and 150 local incidents (all r
 within 200 to 600 m, 4 to 8 times slower, mean life 10 periods) active at all times;
 about 12% of roads are slowed. `churn.js` runs it for 600 periods and measures, per
 period, how many roads change their traffic byte and how large the traffic vector is
-gzipped. `fullmap.js` drives 160 trips of 4 to 25 km through it with clients that hold
+gzipped. `fullmap.js` drives 157 trips of 4 to 25 km through it with clients that hold
 the full road map and differ only in what traffic they are told each period: the next
 K cells on their route (K private queries), the public arterial file, both, or nothing.
 A client keeps the last value it was told for a road. The reference is a driver told
@@ -105,6 +105,11 @@ every road's true weight every period; it re-plans greedily and cannot see the f
 so a client can occasionally beat it.
 
 ![Travel time against bytes per period, for a client with the whole map](results/fig_fullmap.png)
+
+Two private cells per period plus the public arterial file are indistinguishable from
+the reference (1.005, 95% CI 0.994 to 1.017). Without the arterial file, private cells
+stop helping at about 4% slower. Refetching all traffic, with no PIR, costs 17 kB per
+period in this model, about twice the private design.
 
 ### 6. An exact public layer (`overlay.js`, `coverage.js`)
 

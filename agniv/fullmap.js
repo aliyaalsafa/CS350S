@@ -29,22 +29,26 @@ import { loadMap, randomTrips, writeCsv, arg, fastOracle, bootstrap, median, mea
 const VARIANTS = [['oracle'], ['blind', 0, false], ...[0, 2, 4, 8, 16].map(K => [`K${K}_arterial`, K, true]), ...[2, 4, 8, 16].map(K => [`K${K}`, K, false])];
 
 if (process.argv.includes('--merge')) {
-  const files = readdirSync(RESULTS).filter(f => /^fullmap_part\d+\.csv$/.test(f));
-  const rows = files.flatMap(f => {
+  const read = f => {
     const [head, ...lines] = readFileSync(join(RESULTS, f), 'utf8').trim().split('\n'), cols = head.split(',');
     return lines.map(l => Object.fromEntries(l.split(',').map((v, i) => [cols[i], +v])));
-  }).sort((a, b) => a.trip - b.trip);
-  writeCsv('fullmap_drives.csv', rows);
+  };
+  const files = readdirSync(RESULTS).filter(f => /^fullmap_part\d+\.csv$/.test(f));
+  const rows = (files.length ? files.flatMap(read) : read('fullmap_drives.csv')).sort((a, b) => a.trip - b.trip);
+  if (files.length) writeCsv('fullmap_drives.csv', rows);
   for (const f of files) unlinkSync(join(RESULTS, f));
-  // Two-server traffic query: N/8 bytes up and one 359 B record down, per server; the arterial file is 32,894 B.
-  const QUERY = 2 * 128 + 2 * 359, ARTERIAL = 32894;
+  // Bytes per period. A two-server traffic query is N/8 bytes up and one 359 B record down,
+  // per server. The arterial file is 32,894 B raw; churn.js measures it gzipped in this
+  // same rush hour, along with the cost of refetching all traffic.
+  const QUERY = 2 * 128 + 2 * 359, ARTERIAL = 32894, churn = read('churn.csv')[0];
   const summary = VARIANTS.slice(1).map(([name, K, arterial]) => {
     const ratio = rows.map(r => r[name] / r.oracle), [lo, hi] = bootstrap(ratio, mean), [mlo, mhi] = bootstrap(ratio, median);
     return { client: name, privateQueriesPerPeriod: K, arterialFile: arterial ? 1 : 0, drives: rows.length, meanVsOracle: mean(ratio), ci95Low: lo, ci95High: hi,
-      medianVsOracle: median(ratio), medianCi95Low: mlo, medianCi95High: mhi, p90VsOracle: quantile(ratio, .9), bytesPerPeriodDense: K * QUERY + (arterial ? ARTERIAL : 0) };
+      medianVsOracle: median(ratio), medianCi95Low: mlo, medianCi95High: mhi, p90VsOracle: quantile(ratio, .9),
+      bytesPerPeriod: K * QUERY + (arterial ? churn.arterialGzipMean : 0), bytesPerPeriodUncompressed: K * QUERY + (arterial ? ARTERIAL : 0), refetchAllBytesPerPeriod: churn.vectorGzipMean };
   });
   writeCsv('fullmap.csv', summary);
-  for (const s of summary) console.log(`${s.client.padEnd(14)} mean ${s.meanVsOracle.toFixed(3)} [${s.ci95Low.toFixed(3)}, ${s.ci95High.toFixed(3)}]  median ${s.medianVsOracle.toFixed(3)}  p90 ${s.p90VsOracle.toFixed(3)}  ${(s.bytesPerPeriodDense / 1e3).toFixed(1)} kB/period`);
+  for (const s of summary) console.log(`${s.client.padEnd(14)} mean ${s.meanVsOracle.toFixed(3)} [${s.ci95Low.toFixed(3)}, ${s.ci95High.toFixed(3)}]  median ${s.medianVsOracle.toFixed(3)}  p90 ${s.p90VsOracle.toFixed(3)}  ${(s.bytesPerPeriod / 1e3).toFixed(1)} kB/period`);
   process.exit(0);
 }
 

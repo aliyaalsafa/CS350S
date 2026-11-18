@@ -54,7 +54,9 @@ What still justifies PIR, in order of how well our design fits:
   8 queries per period, that client's travel time is 1.000× the all-knowing driver's
   (95% CI 1.000 to 1.001); today's K-cell client is at 1.062×. It needs 2.7 to 4.2 MB up
   front in place of 21.6 MB, never fails to find a route, and its PIR database is the
-  traffic alone, 13 times smaller than the roads. [`drives.js`, `amortize.js`]
+  traffic alone, 13 times smaller than the roads. In a rush hour it needs only 2 private
+  queries per period on top of the public arterial traffic to stay within 0.5% of the
+  all-knowing driver. [`drives.js`, `amortize.js`, `fullmap.js`]
 - Keep PIR for roads only where the map is too large to download: a state or more.
 - An *exact* public overlay (customizable route planning) fixes route quality: on 118
   trips it routes all of them optimally with 2 private cells at the start, where the
@@ -82,7 +84,9 @@ here supports the first two better than the third:
    network address already does. For the Bay Area that is 2.7 MB.
 2. **Traffic is fetched privately.** The server keeps one record per cell, one byte per
    road. Every period the client sends exactly K queries for the cells its route enters
-   next, real or dummy, as `protocol/schedule.js` does today.
+   next, real or dummy, as `protocol/schedule.js` does today, and downloads the public
+   file of arterial traffic. K = 2 is enough in our rush hour; the arterial file is not
+   optional.
 3. **Routing is local and exact.** The client routes over the whole map with the
    traffic it has been told. There is no K-cell corridor, no "no route", no stretch
    from missing roads.
@@ -328,6 +332,33 @@ period, for the cells its route enters next; arterial traffic is the public back
 file. It can leave the corridor a K-cell client is confined to, which is where the
 K-cell client loses its 6%. It is simulated on the graph, not through PIR, and the
 scenario is a single local jam; denser traffic away from the route would cost it more.
+
+### With the whole map downloaded, how many private queries does a client need?
+
+Two per period, plus the public arterial traffic. 157 drives of 4 to 25 km through the
+rush hour (12% of roads slowed), every client holding the full road map and differing
+only in what traffic it is told [`fullmap.csv`]:
+
+| told each period | travel time ÷ all-knowing driver, mean [95% CI] | kB per period |
+|---|---|---|
+| nothing | 1.253 [1.212, 1.299] | 0 |
+| arterial traffic (public file), no private query | 1.076 [1.053, 1.100] | 5.6 |
+| arterial traffic + 2 private cells | 1.005 [0.994, 1.017] | 7.6 |
+| arterial traffic + 8 private cells | 1.006 [0.999, 1.015] | 13.4 |
+| 8 private cells, no arterial file | 1.039 [1.023, 1.058] | 7.8 |
+| 16 private cells, no arterial file | 1.039 [1.021, 1.057] | 15.6 |
+| all traffic, refetched (no PIR) | 1.000 | 17.1 |
+
+Three readings. Traffic matters: a client told nothing takes 25% longer. Private
+queries matter, but few are needed: the arterial file alone leaves 7.6%, and two cells
+ahead of the car close it. The arterial file cannot be dropped: without it more private
+cells stop helping at 4%, because the client cannot see congestion far ahead. Bytes are
+two-server queries with public files gzipped; with SimplePIR each private cell costs
+5.5 kB, not 1 kB.
+
+And one caution for the project: at this scale the private design (7.6 kB) saves about
+half of what refetching all traffic costs (17.1 kB). That is the whole bandwidth case
+for PIR on a metro's traffic.
 
 ## Cost
 
