@@ -28,8 +28,8 @@ Points 1 and 2 together: a client that downloads its region's map and subscribes
 its region's traffic reveals only the region and needs no cryptography. It uses less
 bandwidth than our single-server protocol both when traffic is sparse and in the rush
 hour (17 kB per period against 45 to 77 kB, and 2.7 MB up front against 21.9 MB). Only
-traffic that does not compress at all would cost it more per period (242 kB). The progress report
-proposes relaxing privacy to exactly that granularity. **Under the relaxed threat model,
+traffic that does not compress at all would cost it more per period (242 kB). The
+progress report proposes relaxing privacy to exactly that granularity. **Under the relaxed threat model,
 at metro scale, the problem is solved without PIR.**
 
 What still justifies PIR, in order of how well our design fits:
@@ -63,6 +63,17 @@ What still justifies PIR, in order of how well our design fits:
   cell size we tried. [`overlay.js`]
 - Stop patching SimplePIR hints for traffic. Every client must receive every patch, so
   it is a broadcast of all traffic at twice the size. [`traffic_rate.js`]
+
+**What this means for the final report.** Three framings are open, and the evidence
+here supports the first two better than the third:
+
+1. *A measured account of when private navigation needs PIR.* The crossovers above
+   (map size, traffic density, whether the region or the provider's data must be
+   hidden) are the result.
+2. *A design for the case that does need it.* Roads by region, traffic by PIR on a
+   fixed schedule, evaluated at a scale where downloading is not an option.
+3. *The system as built is the efficient choice at metro scale.* The numbers do not
+   support this.
 
 ## The design these results point to
 
@@ -134,7 +145,7 @@ lot of room: 242 kB per period is the ceiling.
 
 When the map is roughly 16 times this extract or more. SimplePIR's hint grows with the
 square root of the database once records are stacked; the map grows linearly
-[`scale.csv`, an extrapolation from measured throughput, not a run]:
+[sizes from `scale.csv`; server times measured by `scale.js`]:
 
 | map size (× Bay Area extract) | hint | gzipped map | one server answer, measured |
 |---|---|---|---|
@@ -211,7 +222,7 @@ The relaxation does help the server: a query scans one region, not the country.
 
 ### Does typing the destination leak it?
 
-Yes, unless search is local. The demo ships 39 landmarks. A real client must turn an
+Yes, unless search is local. The demo ships a few dozen landmarks. A real client must turn an
 address into coordinates, and a search service would learn the destination before any
 routing happens. The index has to be downloaded with the region or queried privately.
 Not addressed. (Argument.)
@@ -372,9 +383,9 @@ drivers, which is the price of not naming a region. Naming one (the IP-level
 relaxation) cuts the scan by the number of regions and, as shown above, also removes
 the need for PIR. (Arithmetic from measured rates; not run.)
 
-### How would this cover a state or a country?
+### Can the public layer be exact?
 
-With an exact public overlay in place of the arterial backbone. For each cell, publish
+Yes, with an overlay in place of the arterial backbone. For each cell, publish
 the shortest distance between every pair of roads that cross its border, using only
 roads inside the cell. A client with its origin and destination cells in full detail
 and this overlay computes the true shortest distance [`overlay.csv`,

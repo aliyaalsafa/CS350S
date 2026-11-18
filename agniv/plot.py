@@ -154,7 +154,7 @@ if rows:
     axes[0].legend(fontsize=7)
     axes[1].plot(xs, [r['serverCoreSecPerTrip'] for r in rows], '-o', color=BLUE, label='from the 1× scan rate')
     axes[1].set_ylabel('server core-seconds per trip (K = 16)')
-    measured = load('scale_measured.csv')
+    measured = [r for r in load('scale_measured.csv') or [] if r.get('database', 'roads') == 'roads']
     if measured:
         axes[1].plot([r['mapMultiple'] for r in measured], [16 * r['answerMs'] / 1000 for r in measured], 's', color=ORANGE, label='measured scan', zorder=3)
         axes[1].legend(fontsize=7)

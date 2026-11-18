@@ -194,8 +194,8 @@ function renderServer() {
   $('grid').classList.toggle('is-on', !state.balanced);
   $('balanced').classList.toggle('is-on', state.balanced);
   const db = state.db;
-  $('db').textContent = !db ? '' : `${db.count} records · every response padded to the largest, ${db.recordBytes.toLocaleString()} B`
-    + ` (median record ${db.medianBytes.toLocaleString()} B) · hint ${db.hintFrom === 'cache' ? 'kept from the last visit' : `built in ${(db.buildMs / 1000).toFixed(1)} s`}`;
+  $('db').textContent = !db ? '' : `${db.count.toLocaleString()} records, each padded to ${db.recordBytes.toLocaleString()} B (median ${db.medianBytes.toLocaleString()} B)`
+    + ` · hint ${db.hintFrom === 'cache' ? 'kept from the last visit' : `built in ${(db.buildMs / 1000).toFixed(1)} s`}`;
   const c = state.cost ?? { incremental: 0, rebuild: 0 }, max = Math.max(c.rebuild, 1);
   $('bar-inc').style.width = `${(100 * c.incremental) / max}%`;
   $('bar-full').style.width = `${(100 * c.rebuild) / max}%`;
@@ -300,8 +300,8 @@ const handlers = {
   },
   traffic(m) {
     state.cost = m.cost;
-    state.note = (m.cleared ? `Traffic cleared: rewrote ${m.dirty} of ${m.count} traffic records.` : `Slowdown on ${m.segments} road segments: rewrote ${m.dirty} of ${m.count} traffic records.`)
-      + (state.trip ? ' The client sees it at its next scheduled check, which looks like every other check.' : '');
+    state.note = `${m.cleared ? 'Traffic cleared' : `${m.segments} road segments slowed`}: ${m.dirty} of ${m.count.toLocaleString()} traffic records rewritten.`
+      + (state.trip ? ' The client learns of it at its next check.' : '');
     let d = '';
     for (let i = 0; i < m.jam.length; i += 4) d += `M${m.jam[i]} ${m.jam[i + 1]}L${m.jam[i + 2]} ${m.jam[i + 3]}`;
     $('jam').setAttribute('d', d);
@@ -464,7 +464,7 @@ $('clear').addEventListener('click', () => engine.postMessage({ type: 'clear' })
 for (const [id, balanced] of [['grid', false], ['balanced', true]])
   $(id).addEventListener('click', () => {
     if (state.balanced === balanced || !state.ready) return;
-    Object.assign(state, { balanced, ready: false, note: '', cost: null, plan: null, trip: null, drive: null, queries: [], spent: 0 });
+    Object.assign(state, { balanced, ready: false, db: null, note: '', cost: null, plan: null, trip: null, drive: null, queries: [], spent: 0 });
     rects = null;
     redraw({ type: 'cells', rects });
     engine.postMessage({ type: 'partition', balanced });
