@@ -23,8 +23,8 @@ the setup, the method of each experiment, the figures, and the limits.
 | `pageperf.mjs` | How fast is the demo page? (headless Chrome) | `pageperf.csv` |
 
 ```bash
-bash agniv/reproduce.sh            # everything except pageperf; about an hour
-bash agniv/reproduce.sh --quick    # small samples, a few minutes
+bash agniv/reproduce.sh            # everything except pageperf; about two hours on this laptop
+bash agniv/reproduce.sh --quick    # small samples, about 20 minutes; overwrites results/
 ```
 
 All scripts are Node 20+, no packages, seeded. `plot.py` draws the figures (matplotlib).

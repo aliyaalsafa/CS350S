@@ -63,7 +63,7 @@ const crossing = (g, maxKm) => {
 };
 
 const rows = [], perRegion = [];
-for (const g of [1, 2, 4]) for (const sweep of g === 1 ? ['both'] : ['fixed_cells', 'fixed_record']) {
+for (const g of QUICK ? [1, 2] : [1, 2, 4]) for (const sweep of g === 1 ? ['both'] : ['fixed_cells', 'fixed_record']) {
   const cells = sweep === 'fixed_record' ? 1024 / (g * g) : 1024, stats = [];
   for (let i = 0; i < g; i++) for (let j = 0; j < g; j++) {
     const { side, graph } = region(g, i, j);
