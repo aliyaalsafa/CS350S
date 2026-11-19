@@ -15,8 +15,8 @@
 // O(rows·cols·n) a full rebuild costs. That is the property the navigation protocol relies
 // on when traffic changes a few cells. Clients receive the same (r, c, δ) patch list and
 // apply it to their own copy of the hint; the list is broadcast to everyone, so it says
-// nothing about any client. (SimplePIR's hint never hides the database, since D can be
-// recovered from H and A; database privacy is a non-goal here.)
+// nothing about any client's chosen cells. The hint and explicit patches do not offer
+// symmetric PIR / database privacy; patches expose changed positions and byte deltas.
 //
 // All arithmetic is mod 2^32: Uint32Array storage plus Math.imul, which wraps for free.
 

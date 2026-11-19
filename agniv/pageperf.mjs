@@ -23,7 +23,7 @@ const arg = (name, fallback) => process.argv.find(a => a.startsWith(`--${name}=`
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const MAP = arg('map', 'bayarea'), RUNS = +arg('runs', 3), LABEL = arg('label', 'run');
 const URL = `http://127.0.0.1:${arg('port', 8000)}/${arg('path', 'demo')}/?map=${MAP}`;
-const out = join(dirname(fileURLToPath(import.meta.url)), 'results', 'pageperf.csv');
+const out = arg('out', join(dirname(fileURLToPath(import.meta.url)), 'results', 'pageperf.csv'));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true });
 const rows = [];
@@ -34,7 +34,7 @@ for (let run = 0; run < RUNS; run++) {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.addInitScript(() => {
-    window.__perf = { long: [], streets: null, ready: null };
+    window.__perf = { long: [], streets: null, ready: null, mapBytes: null, mapFetchMs: null };
     new PerformanceObserver(list => { for (const e of list.getEntries()) window.__perf.long.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true });
     // Streets on screen. The current page draws them in a worker (streets.js): the first
     // picture it returns for a request made after it received the street data. The old
@@ -43,6 +43,12 @@ for (let run = 0; run < RUNS; run++) {
     let want = null, got = false;
     window.Worker = function (...args) {
       const w = new W(...args);
+      if (String(args[0]).includes('engine.js')) w.addEventListener('message', ({ data: m }) => {
+        // Resources fetched inside a worker are absent from the page's resource
+        // timeline. Never mistake a tiny terrain manifest for the road graph.
+        if (m.type === 'progress' && m.stage === 'map') window.__perf.mapBytes = m.got;
+        if (m.type === 'meta') window.__perf.mapFetchMs = m.mapFetchMs ?? null;
+      });
       if (!String(args[0]).includes('streets.js')) return w;
       const post = w.postMessage.bind(w);
       w.postMessage = (m, t) => { if (m.type === 'streets') got = true; else if (m.type === 'draw' && got && want === null) want = m.version; return post(m, t); };
@@ -63,18 +69,16 @@ for (let run = 0; run < RUNS; run++) {
   await page.waitForFunction(() => window.__perf?.ready !== null && window.__perf?.streets !== null, null, { timeout: 120000 });
   const start = await page.evaluate(() => {
     const p = window.__perf, nav = performance.getEntriesByType('navigation')[0];
-    const res = performance.getEntriesByType('resource');
-    const data = res.filter(r => /\/data\/.*\.json/.test(r.name)).sort((a, b) => b.encodedBodySize - a.encodedBodySize)[0];
     const long = p.long.filter(([t]) => t < p.ready);
     return {
       firstPaint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN, domContentLoaded: nav.domContentLoadedEventEnd,
-      mapFetchMs: data ? data.responseEnd - data.startTime : NaN, mapBytes: data?.encodedBodySize ?? NaN,
+      mapFetchMs: p.mapFetchMs ?? NaN, mapBytes: p.mapBytes ?? NaN,
       streets: p.streets, ready: p.ready, longTasks: long.length, longTotal: long.reduce((a, [, d]) => a + d, 0), longMax: Math.max(0, ...long.map(([, d]) => d)),
     };
   });
 
   const box = await page.locator('#map').boundingBox(), at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
-  const routed = () => page.waitForFunction(() => /stretch|no route/.test(document.getElementById('readout').textContent), null, { timeout: 60000 });
+  const routed = () => page.waitForFunction(() => /stretch|no connection|no route/.test(document.getElementById('readout').textContent), null, { timeout: 60000 });
   // Frame times while input is arriving: time from dispatching an input to the next frame.
   const frames = async step => {
     const times = [];

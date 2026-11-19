@@ -4,6 +4,12 @@ Exploratory; see `README.md`. This file gives the setup, the method behind each
 experiment, the figures, and the limits. The answers themselves, with their tables, are
 in [`questions.md`](questions.md).
 
+The saved drive and amortization results predate the traffic-cache and mid-road speed
+fixes documented in [`../docs/review.md`](../docs/review.md). Treat those travel times
+as historical until the affected experiments are rerun. The old page-performance
+`mapBytes` values after moving fetch into a worker mistakenly measured a terrain
+manifest; the revised harness reads graph download counts from the engine worker.
+
 ## Goals and non-goals
 
 The proposal's goal: a map provider that learns nothing about a client's origin,

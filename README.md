@@ -13,6 +13,13 @@ The demo opens on the Bay Area (San Francisco to San Jose, 60 × 60 km, 242k roa
 
 The security argument, accepted leakage, and how our incremental hint patching relates to incremental PIR are in [`docs/design-notes.md`](docs/design-notes.md).
 
+The [code and research review](docs/review.md) records performance measurements,
+traffic fixes, and corrections to the descriptions and cited related work. The linked
+proposal and progress PDFs are historical: the current demo uses cells, a public
+backbone, Dijkstra, and a browser-simulated SimplePIR server, rather than the planned
+embedding search / A* service. It is an educational prototype, not an audited private
+navigation deployment.
+
 All scripts are Node and need no packages; `plot.py` needs matplotlib. Results land in `eval/results/`.
 
 ```bash

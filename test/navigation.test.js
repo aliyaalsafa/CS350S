@@ -89,6 +89,19 @@ test('balanced cells stay valid rectangles when some nodes lie outside the map',
   }
 });
 
+test('endpoint planning keeps the original cell order, including overlap and odd K', () => {
+  const graph = fresh(), part = partition(graph, 64, true);
+  const server = new Server(graph, part, { roads: 'xor', traffic: 'xor' });
+  const client = new Client(part, server.publicParams());
+  const distance = ([x0, y0, x1, y1], [x, y]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+  for (const d of [D, O, [O[0] + 1, O[1] + 1]]) for (const K of [2, 5, 16, 48]) for (const policy of ['backbone', 'hybrid']) {
+    const share = policy === 'hybrid' ? K >> 2 : K >> 1;
+    const near = p => [...part.cells.keys()].sort((a, b) => distance(part.cells[a].rect, p) - distance(part.cells[b].rect, p)).slice(0, share);
+    const original = [...new Set([...near(O), ...near(d), ...client.corridor(O, d, client.N)])].slice(0, K);
+    assert.deepEqual(client.plan(O, d, K, policy), original);
+  }
+});
+
 test('a scheduled traffic check sends exactly K traffic queries, no roads queries, and picks up a jam', () => {
   const graph = fresh(), part = partition(graph, 16, true);
   const server = new Server(graph, part), client = new Client(part, server.publicParams());

@@ -34,8 +34,9 @@ onmessage = ({ data: m }) => {
 
 async function load(m) {
   ({ file, cells } = m);
-  let data = null;
+  let data = null, mapBytes = 0, mapFetchMs = 0;
   try {
+    const started = performance.now();
     const response = await fetch(`../data/${file}.json`);
     if (response.ok) {
       const total = +response.headers.get('content-length') || 0, reader = response.body.getReader(), chunks = [];
@@ -44,12 +45,14 @@ async function load(m) {
         if (done) break;
         chunks.push(value);
         post('progress', { stage: 'map', got: got += value.length, total });
+        mapBytes = got;
       }
+      mapFetchMs = performance.now() - started;
       data = JSON.parse(await new Blob(chunks).text());
     }
   } catch { /* fall through to the synthetic city */ }
   if (!data) { data = syntheticCity(); cells = 64; }
-  post('meta', { name: data.name ?? null, width: data.width, height: data.height, segments: data.edges.length });
+  post('meta', { name: data.name ?? null, width: data.width, height: data.height, segments: data.edges.length, mapBytes, mapFetchMs });
   graph = build(data);
   const layers = [false, true].map(streetLayer);
   post('streets', { layers, bins: BINS }, layers.flatMap(l => [l.xy.buffer, l.start.buffer, l.items.buffer]));
@@ -140,8 +143,11 @@ function parallelHint(db, onProgress) {
   const pool = Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 2, 12, rows)), blocks = Math.min(rows, pool * 6);
   let next = 0, done = 0;
   return new Promise((resolve, reject) => {
+    const workers = [];
+    const fail = error => { workers.forEach(w => w.terminate()); reject(error); };
     for (let w = 0; w < pool; w++) {
       const worker = new Worker('hint-worker.js', { type: 'module' });
+      workers.push(worker);
       const give = first => {
         if (next >= blocks) return worker.terminate();
         const b = next++, r0 = Math.floor((rows * b) / blocks), r1 = Math.floor((rows * (b + 1)) / blocks);
@@ -151,9 +157,10 @@ function parallelHint(db, onProgress) {
           if (done === blocks) resolve(H);
           give(false);
         };
-        worker.postMessage({ D: D.slice(r0 * cols, r1 * cols), rows: r1 - r0, cols, n, A: first ? A : undefined });
+        const block = D.slice(r0 * cols, r1 * cols);
+        worker.postMessage({ D: block, rows: r1 - r0, cols, n, A: first ? A : undefined }, [block.buffer]);
       };
-      worker.onerror = reject;
+      worker.onerror = fail;
       give(true);
     }
   });
@@ -223,6 +230,7 @@ function runTrip({ id, o, d, K }) {
   const trip = client.trip(server, o, d, K);
   announce = 0;
   post('trip', tripResult(trip, from, id));
+  server.log.length = 0; // the UI has the views; don't retain every ciphertext forever
   open = { id, o, d, checks: 0 };
   checkTimer = setInterval(check, CHECK_MS);
   idle();
@@ -237,6 +245,7 @@ function check() {
   const from = server.log.length, trip = client.refresh(server, open.o, open.d);
   const views = server.log.slice(from).filter(q => q.db === 'traffic').map(q => display(q.view));
   post('trip', { ...tripResult(trip, from, open.id), check: ++open.checks, views });
+  server.log.length = 0;
 }
 
 // End whatever is running on a schedule: the open trip's checks, or a drive.
@@ -265,10 +274,10 @@ function slow({ point: [x, y], radius, factor = 6 }) {
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
     if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < radius) ids.push(e.id);
   }
-  if (!ids.length) return;
+  if (!ids.length) return post('notice', { text: `No roads within ${Math.round(radius)} m of that point. Click closer to a road.` });
   const dirty = server.setWeights(ids, factor);
   for (const id of ids) jammed.add(id);
-  trafficState({ segments: ids.length, dirty: dirty.length });
+  trafficState({ segments: ids.length, dirty: dirty.length, radius, factor });
 }
 
 function clear() {
@@ -291,21 +300,27 @@ function startDrive({ id, o, d, K, trafficK }) {
   const trip = next.start(o, d, K);
   announce = 0;
   post('trip', { ...tripResult(trip, from, id), driving: !!trip.route });
+  server.log.length = 0;
   idle();
   if (!trip.route) return;
   drive = next;
   const step = () => {
     if (!drive) return;
-    const before = drive.path.slice(), from = server.log.length;
+    const position = () => {
+      const [a, b] = drive.path, p = drive.nodes[a], q = drive.nodes[b] ?? p, left = drive.partial ?? 1;
+      return [q[0] + (p[0] - q[0]) * left, q[1] + (p[1] - q[1]) * left];
+    };
+    const before = drive.path.slice(), start = position(), from = server.log.length;
     drive.tick();
     const entry = drive.log.at(-1), reached = Math.max(0, before.indexOf(drive.at));
     let bytes = 0;
     for (const q of server.log.slice(from)) bytes += q.up + q.down;
     post('tick', {
       n: drive.log.length, queries: entry.queries, real: entry.real, rerouted: !!entry.rerouted, bytes,
-      travelled: coords(before.slice(0, reached + 1), drive.nodes), path: coords(drive.path, drive.nodes),
+      travelled: new Float32Array([start, ...before.slice(1, reached + 1).map(n => drive.nodes[n]), position()].flat()), path: coords(drive.path, drive.nodes),
       elapsed: drive.elapsed, arrived: drive.arrived,
     });
+    server.log.length = 0;
     if (drive.arrived) drive = null;
     else driveTimer = setTimeout(step, TICK_MS);
   };

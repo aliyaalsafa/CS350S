@@ -3,6 +3,10 @@
 Source material for the final report's "security and privacy properties" and "design"
 sections. Code references are to `protocol/`.
 
+Review note: this is a prototype design argument, not an audited security proof. See
+[`review.md`](review.md) for corrections to the related-work claims, implementation
+deviations, and the status of historical traffic measurements.
+
 ## Threat model
 
 The map provider is **honest but curious**. It holds the road network and live traffic,
@@ -32,11 +36,16 @@ largest; `codec.js`).
 ## Privacy properties and why they hold
 
 **Query privacy (origin, destination, route).**
-- *Content.* A SimplePIR query is `A·s + e + Δ·u_j`. Under LWE (n = 1024, q = 2^32,
-  σ = 6.4: SimplePIR's parameter set) it is computationally indistinguishable from
-  uniform, so it reveals nothing about j. The secret s and noise e come straight from
+- *Content.* A SimplePIR query is `A·s + e + Δ·u_j`. The published scheme derives
+  privacy from LWE with an appropriately generated public matrix A. Here n = 1024,
+  q = 2^32 and σ = 6.4 match its lattice parameters, but our non-cryptographic public
+  matrix generator and rounded Gaussian sampler are prototype deviations. Matching
+  constants and noise-looking query plots do not establish the published guarantee.
+  The secret s and randomness for noise e come from
   the platform CSPRNG (`crypto.getRandomValues`); the seeded generator in `random.js`
-  only expands the public matrix A and refuses to run without a seed. With the optional
+  only expands the public matrix A and refuses to run without a seed. Replacing that
+  expansion with an appropriate cryptographic construction and reviewing the sampler
+  are necessary before claiming the paper's security argument. With the optional
   XOR backend, each server alone receives a uniform random vector, so its view is
   independent of j information-theoretically, given non-collusion.
 - *Which cells.* The choice of the K cells is a fixed public policy
@@ -69,10 +78,12 @@ largest; `codec.js`).
   them is not a choice the client makes.
 
 **Freshness and correctness.**
-- A traffic change becomes visible to a driving client within **T** (plus server update
-  time, which is milliseconds; `update_cost.csv`) if it is on the backbone or within the
-  next K cells ahead. The drive simulation measures this directly: staleness = T for
-  every incident in view (`drives.csv`, `stalenessSec`).
+- A traffic change is intended to become visible at the next scheduled check if it is
+  on the backbone or within the next queried cells ahead. The bound is **T** simulated
+  seconds plus query, update and delivery time; it does not cover unqueried streets.
+  Historical `drives.csv` observed staleness = T in its injected scenarios, not a
+  general wall-clock latency bound. The corrected drive cache uses the newest copy of
+  a boundary road, so an old slowdown cannot hide a newly received clearance.
 - Routes are exact shortest paths over the fetched subgraph: median stretch 1.00, with
   the 90th percentile and coverage depending on K and the policy (`route_quality.csv`).
   Weight quantization costs at most 1/16 of the slowdown factor (codes of 1/8, rounded),
@@ -95,10 +106,10 @@ largest; `codec.js`).
 
 ## Not protected
 
-- **The provider's data.** SimplePIR's hint `H = D·A` reveals D (A is public and has
-  more columns than rows), and traffic patches reveal what changed. Map and traffic data
-  are treated as public here. Symmetric PIR, the proposal's stretch goal, would be needed
-  to hide them.
+- **The provider's data.** The hint and explicit traffic patches do not provide
+  symmetric PIR or database privacy. Whether H uniquely determines D depends on the
+  matrix dimensions and rank; full recoverability is not a general property we prove.
+  Map and traffic data are treated as public here.
 - **Collusion**, only if traffic is switched to the optional two-server XOR backend
   (`traffic: 'xor'`): colluding servers learn which traffic cells were queried. The
   default (SimplePIR for both databases) needs no non-collusion assumption.

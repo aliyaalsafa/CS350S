@@ -39,7 +39,7 @@ a { color: var(--quiet); text-decoration: none; }
 .eyebrow input { vertical-align: middle; width: 120px; accent-color: var(--route); }
 .map-wrap { position: relative; overflow: hidden; background: var(--map-paper); }
 /* Drawn a quarter of a view larger on every side; main.js positions it with a transform. */
-#streets { position: absolute; left: 0; top: 0; width: 150%; height: 150%; transform-origin: 0 0; pointer-events: none; }
+#streets { position: absolute; left: 0; top: 0; width: 150%; height: 150%; transform-origin: 0 0; pointer-events: none; will-change: transform; }
 #progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--route); transition: width .2s; }
 #map { position: relative; display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; user-select: none; }
 #map.is-traffic { cursor: cell; }

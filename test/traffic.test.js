@@ -107,3 +107,57 @@ test('a drive sees traffic change and clear on the roads ahead within one period
   drive.tick();
   check('after it clears');
 });
+
+for (const traffic of ['simplepir', 'xor']) for (const arterial of [false, true])
+  test(`a fresh lower slowdown overrides stale boundary copies (${traffic}, arterial=${arterial})`, () => {
+    const graph = build({ width: 2000, height: 2000,
+      nodes: [[100, 100], [1900, 100], [100, 1900], [1900, 1900]], edges: [[0, 1, arterial]] });
+    const part = partition(graph, 4, false), server = new Server(graph, part, { roads: 'xor', traffic });
+    server.setWeights([0], 6);
+    const client = new Client(part, server.publicParams());
+    const drive = new Drive(client, server, graph, { K: 1, T: 1, speed: 1 });
+    drive.start(graph.nodes[0], graph.nodes[1], 4);
+    const edge = drive.roadEdges[0], other = part.nodeCell[1], stale = drive.traffic.get(other);
+    assert.equal(drive.factorFor(edge), 6);
+    for (const factor of [2, 1, 8, 1]) {
+      server.setWeights([0], factor);
+      server.log.length = 0;
+      drive.tick();
+      assert.equal(drive.factorFor(edge), factor);
+      assert.equal(drive.traffic.get(other), stale, 'the other cell was not refreshed');
+      assert.equal(server.log.filter(q => q.db === 'traffic').length, traffic === 'xor' ? 2 : 1);
+      assert.equal(server.log.filter(q => q.db === 'roads').length, 0);
+    }
+  });
+
+test('traffic changes midway along a road change the remaining travel time', () => {
+  const graph = build({ width: 100, height: 100, nodes: [[0, 0], [100, 0]], edges: [[0, 1, false]] });
+  const drive = new Drive(null, null, graph, { speed: 10 });
+  Object.assign(drive, { path: [0, 1], at: 0, elapsed: 0, arrived: false });
+  drive.advance(2); // 20 meters at free flow
+  assert.ok(Math.abs(drive.partial - .8) < 1e-9);
+  graph.edges[0].weight = 400;
+  drive.advance(4); // 10 more meters at 4x slowdown
+  assert.ok(Math.abs(drive.partial - .7) < 1e-9);
+  graph.edges[0].weight = 100;
+  drive.advance(10); // 70 meters at free flow take 7 seconds
+  assert.equal(drive.arrived, true);
+  assert.ok(Math.abs(drive.elapsed - 13) < 1e-9);
+});
+
+test('scheduled checks detour around a slowdown and restore the shorter route after clearing', () => {
+  const graph = build({ width: 200, height: 100, nodes: [[0, 0], [100, 0], [200, 0], [100, 100]],
+    edges: [[0, 1, false], [1, 2, false], [0, 3, false], [3, 2, false]] });
+  const part = partition(graph, 4, false), server = new Server(graph, part);
+  const drive = new Drive(new Client(part, server.publicParams()), server, graph, { K: 4, T: 1, speed: 1 });
+  drive.start(graph.nodes[0], graph.nodes[2], 4);
+  assert.deepEqual(drive.path, [0, 1, 2]);
+  server.setWeights([1], 6);
+  assert.deepEqual(drive.path, [0, 1, 2], 'no reroute until the scheduled tick');
+  drive.tick();
+  assert.deepEqual(drive.path, [0, 1, 0, 3, 2]);
+  server.setWeights([1], 1);
+  drive.tick();
+  assert.deepEqual(drive.path, [0, 1, 2]);
+  assert.ok(drive.log.every(t => t.queries === 4 && t.rerouted));
+});

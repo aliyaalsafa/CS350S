@@ -16,7 +16,7 @@ const TICK_MS = 450; // matches engine.js: wall-clock time per simulated traffic
 const state = {
   o: null, d: null, K: Math.min(48, Math.max(2, +url.get('k') || MAP.K)), mode: 'route', balanced: true, reveal: false,
   ready: false, status: 'loading the map…', db: null, cost: null, note: '',
-  pending: 0, waiting: false, plan: null, trip: null, queries: [], start: 0, spent: 0, checks: 0, nextCheck: 0, drive: null,
+  pending: 0, waiting: false, plan: null, trip: null, queries: [], start: 0, spent: 0, checks: 0, nextCheck: 0, drive: null, trafficPending: false,
 };
 let map = null, view = null, places = [], rects = null;
 
@@ -38,7 +38,7 @@ const wrap = svg.parentNode; // the map's box on the page; sizes are read from i
 svg.innerHTML = `<g id="fetched"></g><g id="numbers"></g><path id="jam" class="jam"/><path id="best" class="oracle"/><path id="ride" class="ride"/>
   <g id="labels" class="places"></g><g id="pins"></g>`;
 const MARGIN = .25;
-let shown = null, version = 0, drawing = false, frame = 0, idle = 0, painted = ''; // shown: { rect, version, W } of the picture on screen
+let shown = null, version = 0, drawing = false, frame = 0, idle = 0, painted = '', drawTimer = 0, lastDraw = -Infinity;
 
 // The picture is current if it was made from this content, at this zoom, and covers the view.
 const current = () => shown && shown.version === version && shown.W === width() && Math.abs(shown.rect[2] - view[2] * (1 + 2 * MARGIN)) < 1e-6 * view[2]
@@ -47,8 +47,11 @@ const current = () => shown && shown.version === version && shown.W === width() 
 const width = () => Math.round(wrap.clientWidth * (1 + 2 * MARGIN) * (devicePixelRatio || 1)); // of the picture, in pixels
 
 function draw() {
+  clearTimeout(drawTimer);
+  drawTimer = 0;
   if (drawing || !view || !wrap.clientWidth) return;
   drawing = true;
+  lastDraw = performance.now();
   const dpr = devicePixelRatio || 1, grow = 1 + 2 * MARGIN;
   streets.postMessage({
     type: 'draw', version, dpr, W: width(), H: Math.round(wrap.clientHeight * grow * dpr),
@@ -61,8 +64,13 @@ streets.onmessage = ({ data: m }) => {
   picture.transferFromImageBitmap(m.bitmap);
   shown = { rect: m.rect, version: m.version, W: m.bitmap.width };
   place();
-  if (!current()) draw();
+  if (!current()) scheduleDraw();
 };
+// Input moves the existing bitmap immediately. Limit expensive replacement drawings
+// during a continuous gesture, and always draw the newest view when the timer fires.
+function scheduleDraw() {
+  if (!drawing && !drawTimer) drawTimer = setTimeout(draw, Math.max(0, 80 - (performance.now() - lastDraw)));
+}
 // The base map changed (streets, relief, or cells arrived): tell the worker, then redraw.
 function redraw(message, transfer) {
   if (message) streets.postMessage(message, transfer);
@@ -86,7 +94,7 @@ function paint() {
   const s = view[2] / 1000;
   for (const g of svg.querySelectorAll('[data-at]')) g.setAttribute('transform', `translate(${g.dataset.at}) scale(${s})`);
   place();
-  if (!current()) draw();
+  if (!current()) scheduleDraw();
   if (painted !== (painted = view.join())) $('numbers').replaceChildren(); // the view moved: record numbers return when it rests
   clearTimeout(idle);
   idle = setTimeout(settle, 160);
@@ -137,16 +145,18 @@ function renderReadout() {
   const picking = !map ? '' : !state.o ? 'click the map to set an origin' : !state.d ? 'click again to set a destination' : '';
   $('readout').textContent = !state.ready ? [picking, state.status].filter(Boolean).join(' · ')
     : dr?.ticks ? `${dr.arrived ? 'arrived in' : 'driving ·'} ${clock(dr.elapsed)} · ${dr.ticks.length} × ${dr.K} traffic queries · ${dr.ticks.filter(k => k.rerouted).length} re-routed`
-    : state.mode === 'traffic' && !state.d ? 'click where drivers are reporting a slowdown'
+    : state.mode === 'traffic' ? 'click a road to report a 6× slowdown · routes refresh on schedule'
     : picking ? `${picking}${state.o ? '' : ' · scroll to zoom, drag to pan'}`
     : state.waiting ? `fetching ${state.K} cells privately…`
-    : !t?.found ? `no route inside the ${state.K} fetched cells: the trip needs more than K`
+    : !t?.found ? 'no connection in the fetched streets and public backbone'
     : `stretch ${(t.cost / t.bestCost).toFixed(2)}× · private route ${(t.cost / 1000).toFixed(1)} · best route ${(t.bestCost / 1000).toFixed(1)} (cost, km)`;
   svg.classList.toggle('is-traffic', state.mode === 'traffic');
   $('mode-route').classList.toggle('is-on', state.mode === 'route');
   $('mode-report').classList.toggle('is-on', state.mode === 'traffic');
   $('drive').classList.toggle('is-on', !!dr && !dr.arrived);
   $('drive').textContent = dr && !dr.arrived ? 'stop' : 'drive';
+  $('drive').disabled = !state.ready || !state.o || !state.d || state.waiting;
+  $('mode-report').disabled = $('clear').disabled = !state.ready;
 }
 
 // ---- the server's view ---------------------------------------------------------------------
@@ -188,7 +198,7 @@ function renderCost() {
 function renderSchedule() {
   const t = state.trip, left = Math.max(0, Math.ceil((state.nextCheck - performance.now()) / 1000));
   $('schedule').textContent = !t || state.drive || state.waiting ? ''
-    : `${state.checks ? `check ${state.checks} · ${state.K} traffic queries · ${size(t.up + t.down)}` : 'trip open'} · next check in ${left} s`;
+    : `${state.trafficPending ? 'traffic change waiting for refresh' : state.checks ? `check ${state.checks} · ${state.K} traffic queries · ${size(t.up + t.down)}` : 'trip open'} · next check in ${left} s`;
 }
 setInterval(renderSchedule, 250);
 
@@ -264,7 +274,7 @@ const handlers = {
   },
   streets(m) { redraw(m, m.layers.flatMap(l => [l.xy.buffer, l.start.buffer, l.items.buffer])); },
   ready(m) {
-    Object.assign(state, { ready: true, db: m, balanced: m.balanced, queries: [], plan: null, trip: null, drive: null, spent: 0 });
+    Object.assign(state, { ready: true, db: m, balanced: m.balanced, queries: [], plan: null, trip: null, drive: null, spent: 0, trafficPending: false });
     rects = m.rects;
     $('progress').style.width = '0';
     redraw({ type: 'cells', rects });
@@ -289,6 +299,12 @@ const handlers = {
   trip(m) {
     if (m.id !== state.pending) return;
     if (m.check) {
+      if (state.trafficPending) {
+        const changed = line(m.route) !== line(state.trip?.route);
+        state.note += ` Latest traffic received: ${changed ? 'route changed' : 'route unchanged; costs refreshed'}.`;
+        state.trafficPending = false;
+        $('update-note').textContent = state.note;
+      }
       // A scheduled check: K fresh traffic queries replace the old rows; the roads stay.
       state.queries = [...state.queries.filter(q => q.db !== 'traffic'), ...m.views.map(view => ({ db: 'traffic', view, up: 0, down: 0 }))];
       state.spent += m.up + m.down;
@@ -302,17 +318,25 @@ const handlers = {
   },
   traffic(m) {
     state.cost = m.cost;
-    state.note = `${m.cleared ? 'Traffic cleared' : `${m.segments} road segments slowed`}: ${m.dirty} of ${m.count.toLocaleString()} traffic records rewritten.`
-      + (state.trip ? ' The client learns of it at its next check.' : '');
+    state.trafficPending = !!state.trip;
+    state.note = `${m.cleared ? 'Traffic cleared on the server' : `Reported ${m.factor}× slowdown on ${m.segments} road segments within ${Math.round(m.radius)} m`}: ${m.dirty} of ${m.count.toLocaleString()} traffic records rewritten.`
+      + (state.trip ? ' Gold roads show server traffic; the route uses it at the next scheduled check.' : ' New trips will use this traffic.');
     let d = '';
     for (let i = 0; i < m.jam.length; i += 4) d += `M${m.jam[i]} ${m.jam[i + 1]}L${m.jam[i + 2]} ${m.jam[i + 3]}`;
     $('jam').setAttribute('d', d);
     renderServer();
+    renderSchedule();
   },
+  notice(m) { state.note = m.text; $('update-note').textContent = m.text; },
   tick(m) {
     const dr = state.drive;
     if (!dr) return;
     dr.ticks.push(m);
+    if (state.trafficPending) {
+      state.trafficPending = false;
+      state.note += ` Driving check: up to ${dr.K} route cells and all public highways refreshed${m.rerouted ? '; route changed' : ''}.`;
+      $('update-note').textContent = state.note;
+    }
     state.spent += m.bytes;
     Object.assign(dr, { path: m.path, elapsed: m.elapsed, arrived: m.arrived });
     if (m.rerouted) { $('ride').classList.remove('flash'); void $('ride').getBBox(); $('ride').classList.add('flash'); }
@@ -377,7 +401,7 @@ function showEnds() {
 // New end points: the old trip is over, including its scheduled checks.
 function setEnds(o, d) {
   engine.postMessage({ type: 'stop' });
-  Object.assign(state, { o, d, plan: null, trip: null, drive: null, queries: [], spent: 0, pending: state.pending + 1, waiting: false });
+  Object.assign(state, { o, d, plan: null, trip: null, drive: null, queries: [], spent: 0, pending: state.pending + 1, waiting: false, trafficPending: false });
   showEnds();
   renderTicks();
   renderQueries();

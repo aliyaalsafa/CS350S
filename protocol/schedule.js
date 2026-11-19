@@ -20,6 +20,8 @@ export class Drive {
   constructor(client, server, graph, { K = 8, T = 30, speed = 15 } = {}) {
     Object.assign(this, { client, server, graph, K, T, speed });
     this.traffic = new Map(); // cell -> latest traffic codes
+    this.trafficEpoch = new Map(); // when each overlapping copy was last refreshed
+    this.epoch = 0;
     this.log = []; // per tick: queries sent (always K), whether the route changed
   }
 
@@ -30,9 +32,13 @@ export class Drive {
     this.at = trip.s;
     this.path = trip.route?.path ?? null;
     this.elapsed = 0;
+    this.partial = undefined; // remaining fraction of the current road
     this.arrived = !this.path;
     // trip() fetched traffic for the corridor; keep it.
-    for (const r of this.client.lastTraffic) this.traffic.set(r.cell, r.bytes);
+    this.traffic.clear();
+    this.trafficEpoch.clear();
+    this.epoch = 0;
+    for (const r of this.client.lastTraffic) this.remember(r.cell, r.bytes);
     this.roadEdges = this.client.local.edges;
     this.nodes = this.client.local.nodes;
     this.edgeCells = edgeCellIndex(this.client);
@@ -62,9 +68,10 @@ export class Drive {
     for (let i = 0; i < dummies; i++) queries.push(new DataView(pick.buffer).getUint32(i * 4, true) % this.client.N);
     const recs = this.client.fetchTraffic(this.server, queries);
     // Dummy answers are discarded; real ones refresh the cache.
-    recs.slice(0, wanted.length).forEach(r => this.traffic.set(r.cell, r.bytes));
+    this.epoch++;
+    recs.slice(0, wanted.length).forEach(r => this.remember(r.cell, r.bytes));
     // The public backbone traffic is re-downloaded whole every period by every client.
-    if (this.traffic.has('backbone')) this.traffic.set('backbone', this.server.backboneTraffic());
+    if (this.traffic.has('backbone')) this.remember('backbone', this.server.backboneTraffic());
     const before = this.path.join(',');
     this.replan();
     const rerouted = this.path && this.path.join(',') !== before;
@@ -82,11 +89,21 @@ export class Drive {
     if (r) this.path = from === a ? r.path : [a, ...r.path];
   }
 
+  remember(cell, bytes) {
+    this.traffic.set(cell, bytes);
+    this.trafficEpoch.set(cell, this.epoch);
+  }
+
   factorFor(e) {
-    let f = 1;
+    let f = 1, newest = -1;
     for (const [cell, idx] of this.edgeCells.get(e.id) ?? []) {
-      const codes = this.traffic.get(cell);
-      if (codes) f = Math.max(f, codeToFactor(codes[idx]));
+      const codes = this.traffic.get(cell), epoch = this.trafficEpoch.get(cell) ?? -1;
+      if (!codes || epoch < newest) continue;
+      const factor = codeToFactor(codes[idx]);
+      // Boundary roads occur in two cells (and sometimes the backbone). A stale
+      // slowdown must not override a fresh clearance from another copy.
+      f = epoch > newest ? factor : Math.max(f, factor);
+      newest = epoch;
     }
     return f;
   }
@@ -96,8 +113,11 @@ export class Drive {
   advance(seconds) {
     let budget = seconds * this.speed;
     while (budget > 0 && this.path.length > 1) {
-      const [a, b] = this.path, left = this.partial ?? trueWeight(this.graph, a, b);
-      if (left > budget) { this.partial = left - budget; this.elapsed += budget / this.speed; return; }
+      const [a, b] = this.path, weight = trueWeight(this.graph, a, b);
+      const left = (this.partial ?? 1) * weight;
+      // Store distance remaining, rather than a cost computed at the old speed.
+      // An incident or clearance midway along this road changes its next period.
+      if (left > budget) { this.partial = (left - budget) / weight; this.elapsed += budget / this.speed; return; }
       budget -= left;
       this.elapsed += left / this.speed;
       this.partial = undefined;

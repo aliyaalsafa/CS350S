@@ -224,14 +224,17 @@ export class Client {
   // Every policy returns exactly K distinct cells, topping up from the corridor ranking
   // when the endpoint groups overlap.
   plan(o, d, K, policy = 'backbone') {
-    const corridor = this.corridor(o, d, this.N);
-    if (policy === 'corridor') return corridor.slice(0, K);
+    if (policy === 'corridor') return this.corridor(o, d, this.N).slice(0, K);
     const share = policy === 'hybrid' ? K >> 2 : K >> 1;
     const byDistance = p => {
       const dist = this.part.cells.map(c => rectDistance(c.rect, p));
       return [...Array(this.N).keys()].sort((a, b) => dist[a] - dist[b]).slice(0, share);
     };
-    return [...new Set([...byDistance(o), ...byDistance(d), ...corridor])].slice(0, K);
+    const endpoints = [...new Set([...byDistance(o), ...byDistance(d)])];
+    // Usually the two endpoint groups already fill K. Rank the corridor only when
+    // overlap (or the hybrid policy) leaves a gap; cell order and query count agree.
+    if (endpoints.length >= K) return endpoints.slice(0, K);
+    return [...new Set([...endpoints, ...this.corridor(o, d, this.N)])].slice(0, K);
   }
 
   // The K cells nearest the straight line from origin to destination, always including

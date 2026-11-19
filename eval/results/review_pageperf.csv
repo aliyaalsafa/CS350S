@@ -1,0 +1,13 @@
+label,map,run,firstPaint,domContentLoaded,mapFetchMs,mapBytes,streets,ready,longTasks,longTotal,longMax,trip,kChange,zoomMed,zoomMax,panMed,panMax,streetsAgain,readyAgain,errors
+review_before,bayarea,0,120,97,NaN,NaN,989,3774,2,106,55,803,768,67,93,50,59,626,1344,0
+review_before,bayarea,1,148,105,NaN,NaN,841,3369,0,0,0,844,706,67,86,50,55,588,1309,0
+review_before,bayarea,2,152,43,NaN,NaN,921,3610,0,0,0,806,757,67,89,50,64,708,1543,0
+review_after,bayarea,0,188,141,66,7631540,892,4760,3,224,84,973,784,67,91,50,58,653,1377,0
+review_after,bayarea,1,148,102,64,7631540,1081,4420,1,56,56,926,854,67,90,50,66,742,1477,0
+review_after,bayarea,2,176,93,67,7631540,1036,4294,1,52,52,1098,830,67,88,50,62,631,1472,0
+review_control_before,bayarea,0,220,126,NaN,7631540,1200,4278,2,196,106,927,860,68,104,50,61,822,1641,0
+review_control_before,bayarea,1,216,48,NaN,7631540,1148,3923,2,105,53,1043,1059,74,106,50,69,771,1492,0
+review_control_before,bayarea,2,192,40,NaN,7631540,996,3999,0,0,0,817,811,73,118,50,67,688,1410,0
+review_final,bayarea,0,168,124,69,7631540,895,3790,2,144,81,1023,855,67,94,50,64,694,1474,0
+review_final,bayarea,1,172,35,72,7631540,916,3518,0,0,0,937,828,67,133,50,54,701,1622,0
+review_final,bayarea,2,204,63,85,7631540,1025,3822,0,0,0,1101,805,67,123,50,58,602,1357,0

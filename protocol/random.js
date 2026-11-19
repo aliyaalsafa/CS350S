@@ -2,7 +2,8 @@
 //
 // prg(seed) is a fast deterministic 32-bit generator (xoshiro128**) used to expand the
 // public matrix A from a seed. A production SimplePIR expands A with AES-CTR; A is public,
-// so this choice affects only how closely A models a uniform matrix, not secrecy.
+// so this is a prototype deviation from the paper's pseudorandom-matrix assumption;
+// the standard LWE security claim does not automatically cover this generator.
 // Everything secret (SimplePIR secrets, noise, XOR-PIR vectors, dummy-query choices)
 // comes from the platform CSPRNG (crypto.getRandomValues), never from prg().
 
