@@ -1,6 +1,6 @@
 // Q3. Can the traffic database be single-server?
 //
-//   node agniv/traffic_rate.js [--incidents=40] [--quick]
+//   node eval/traffic_rate.js [--incidents=40] [--quick]
 //
 // The default traffic database is two-server PIR, where an update is free but privacy
 // needs two servers that do not collude. The single-server alternative is SimplePIR with
@@ -20,7 +20,7 @@ import { partition } from '../protocol/graph.js';
 import { Server, Client } from '../protocol/navigation.js';
 import * as spir from '../protocol/simplepir.js';
 import { rng } from '../data/synthetic.js';
-import { loadMap, writeCsv, median, quantile, arg, time, QUICK } from './lib.js';
+import { loadMap, writeCsv, median, quantile, arg, time, QUICK } from './common.js';
 
 const CELLS = 1024, K = 8, T = 30, RADIUS = 300;
 const INCIDENTS = +arg('incidents', QUICK ? 10 : 40);

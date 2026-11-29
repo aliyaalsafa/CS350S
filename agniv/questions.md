@@ -2,9 +2,14 @@
 
 Short answers, each with the measurement behind it. Everything is on the Bay Area map
 (60 km square, 202k intersections, 242k road segments, 1,024 balanced cells) unless
-stated. Numbers come from the CSVs in `agniv/results/`; the script that makes each one is
-named in brackets. Compute times are from a laptop in power-saver mode (about 1.3 GHz)
-and are 3 to 4 times slower than a normal machine; byte counts are exact.
+stated. The script or result file behind each number is named in brackets.
+
+Seven experiments have since moved to `eval/`: `amortize`, `churn` with `traffic_model`,
+`traffic_rate`, `drives`, `fullmap`, `kneeded` and `params`. Their numbers below are
+from the rerun of 2026-11-29 in `eval/results/`, on an M4 with the current protocol. The
+rest are in `agniv/results/`, from a laptop in power-saver mode (about 1.3 GHz), where
+compute times are 3 to 4 times slower than a normal machine. Byte counts are exact,
+except that gzipped sizes differ by up to 3% between the two machines.
 
 Where an answer is an argument and not a measurement, it says so.
 
@@ -12,7 +17,7 @@ Where an answer is an argument and not a measurement, it says so.
 
 **Three things we were missing.**
 
-1. *The map is small and public.* The whole Bay Area road graph is 4.6 MB, 2.7 MB
+1. *The map is small and public.* The whole Bay Area road graph is 4.6 MB, 2.6 MB
    gzipped. What a client of our protocol must download first, the two SimplePIR hints
    and the backbone, is 21.9 MB. [`amortize.js`]
 2. *So is the traffic.* In a synthetic rush hour with 12% of roads slowed and 4,000
@@ -27,7 +32,7 @@ Where an answer is an argument and not a measurement, it says so.
 Points 1 and 2 together: a client that downloads its region's map and subscribes to
 its region's traffic reveals only the region and needs no cryptography. It uses less
 bandwidth than our single-server protocol both when traffic is sparse and in the rush
-hour (17 kB per period against 45 to 77 kB, and 2.7 MB up front against 21.9 MB). Only
+hour (17 kB per period against 45 to 77 kB, and 2.6 MB up front against 21.9 MB). Only
 traffic that does not compress at all would cost it more per period (242 kB). The
 progress report proposes relaxing privacy to exactly that granularity. **Under the relaxed threat model,
 at metro scale, the problem is solved without PIR.**
@@ -52,7 +57,7 @@ What still justifies PIR, in order of how well our design fits:
 - Take roads out of PIR. Download the road map for the region, as offline maps do, and
   spend the private queries on traffic alone. On the same 263 drives and with the same
   8 queries per period, that client's travel time is 1.000× the all-knowing driver's
-  (95% CI 1.000 to 1.001); today's K-cell client is at 1.062×. It needs 2.7 to 4.2 MB up
+  (95% CI 1.000 to 1.001); today's K-cell client is at 1.062×. It needs 2.6 to 4.1 MB up
   front in place of 21.6 MB, never fails to find a route, and its PIR database is the
   traffic alone, 13 times smaller than the roads. In a rush hour it needs only 2 private
   queries per period on top of the public arterial traffic to stay within 0.5% of the
@@ -81,7 +86,7 @@ here supports the first two better than the third:
 
 1. **Roads are downloaded.** They are public and nearly static. The client fetches a
    map pack for a region large enough that naming it gives away no more than its
-   network address already does. For the Bay Area that is 2.7 MB.
+   network address already does. For the Bay Area that is 2.6 MB.
 2. **Traffic is fetched privately.** The server keeps one record per cell, one byte per
    road. Every period the client sends exactly K queries for the cells its route enters
    next, real or dummy, as `protocol/schedule.js` does today, and downloads the public
@@ -111,12 +116,12 @@ periods), with public files gzipped in transit [`amortize.csv`]:
 
 | design | once, up front | per drive |
 |---|---|---|
-| download the map, refresh the traffic vector every period | 2.7 MB | 0.12 MB |
+| download the map, refresh the traffic vector every period | 2.6 MB | 0.12 MB |
 | SimplePIR roads + SimplePIR traffic (repo default) | 21.6 MB | 2.75 MB |
 | SimplePIR roads + two-server traffic | 20.1 MB | 0.81 MB |
-| two-server roads + two-server traffic | 0.40 MB | 0.60 MB |
-| download the map, SimplePIR traffic only | 4.2 MB | 2.37 MB |
-| download the map, two-server traffic only | 2.7 MB | 0.44 MB |
+| two-server roads + two-server traffic | 0.39 MB | 0.60 MB |
+| download the map, SimplePIR traffic only | 4.1 MB | 2.37 MB |
+| download the map, two-server traffic only | 2.6 MB | 0.44 MB |
 
 The traffic vector compresses to 2.3 kB here because only 1.1% of segments are slowed
 (50 incidents). That is the favourable case for downloading. In the unfavourable case,
@@ -134,9 +139,9 @@ incidents at any time, 12% of roads slowed, 4,000 roads changing per period.
 
 | per 30 s period, one client | bytes |
 |---|---|
-| refetch all traffic, gzipped | 17.1 kB |
+| refetch all traffic, gzipped | 17.2 kB |
 | receive the list of changed roads | 20.1 kB |
-| refetch arterial traffic only, gzipped | 5.6 kB |
+| refetch arterial traffic only, gzipped | 5.7 kB |
 | 8 private queries, two servers | 7.8 kB |
 | 8 private queries, SimplePIR | 44.3 kB |
 
@@ -241,7 +246,7 @@ private-retrieval problem, or a download. Not addressed. (Argument.)
 
 Yes for correctness, with a wide margin. At 1,024 columns the decoding threshold is 160
 standard deviations from the worst-case noise; at 65,536 columns it is 20. On an
-all-255 database, 12,800 decoded bytes had 0 errors and the largest noise was 1.9% of
+all-255 database, 12,800 decoded bytes had 0 errors and the largest noise was 1.7% of
 the budget [`params.csv`]. The margin is large enough to pack 9 or 10 plaintext bits per
 entry instead of 8, which would shrink the hint by 11 to 20%. Not done.
 
@@ -250,9 +255,56 @@ them from `crypto.getRandomValues` directly.
 
 ### What still leaks?
 
-Trip start time and duration; the client's network address; and a trip that finds no
-route fails silently, so the user learns it but the server does not. See
-`docs/design-notes.md`.
+Trip start time and duration; the client's network address; and, for a drive, whether a
+route was found. A trip start looks the same either way (K roads and K traffic queries),
+but `protocol/schedule.js` counts a drive with no route as arrived at once, so the server
+sees a trip start followed by no periods. See `docs/design-notes.md`.
+
+### What does the length of a drive give away?
+
+More than the query count that a fixed K hides. The server sees K queries every 30 s from
+departure to arrival, so it learns the drive's length in periods. Take the origin as
+known (a home address). With no traffic, one drive of 4 to 25 km leaves a median 1.05%
+of the map's intersections as possible destinations: 6.6 of the 17.6 bits that name one.
+For comparison, if clients asked only for the cells they needed, the count would carry
+2.8 bits about a trip [`repeat.js`, `eval/results/kneeded_trips.csv`].
+
+A commuter repeats the trip, and the server holds the traffic. Each day it can work out
+how long the drive to every destination would have taken in that day's traffic and keep
+the ones that fit every day so far. 200 commutes, with the rush-hour model either
+redrawn every day ("fresh") or advanced one period a day, so that about 3 corridors and
+15 incidents change overnight ("recurring"). Destinations still possible, median over
+commuters [`repeat.csv`]:
+
+| the server observes | traffic | 1 day | 5 days | 10 days | 30 days | pinned to 1 km after 30 days |
+|---|---|---|---|---|---|---|
+| the exact length, predicted perfectly | fresh | 1,435 | 7 | 2 | 1 | 99.5% |
+| | recurring | 1,503 | 84 | 26 | 3 | 84.5% |
+| the length, each drive off by up to 5% | fresh | 7,645 | 248 | 64 | 15 | 86.5% |
+| | recurring | 7,482 | 1,531 | 532 | 42 | 43.0% |
+| a session padded to 15, 30, 60, 120 or 240 min | fresh | 42,356 | 18,382 | 4,958 | 380 | 20.0% |
+| | recurring | 44,310 | 35,793 | 29,208 | 15,051 | 8.5% |
+
+"Pinned to 1 km" is the share of commuters for whom every destination still possible is
+within 1 km of the true one.
+
+Three readings. One trip narrows the destination to about 1% of the map; a month of the
+same trip names it, if the server can predict drive times. Unpredictable variation in
+drive time slows this and does not stop it. Padding the session to a few fixed lengths
+works for one trip (a fifth of the map stays possible, 2.2 bits) and wears off with
+repetition: a commute whose length sits near a boundary crosses it on some days, and the
+least lucky tenth of commuters are down to 13 to 60 possible destinations after 30 days.
+
+Everything here favours the server: it knows the origin exactly, traffic is frozen for
+the drive and known, and the driver takes the fastest route. A real client routes inside
+its K cells and traffic changes on the way, so real predictions are worse; the 5% row
+stands in for some of that. Real congestion is somewhere between the two traffic models.
+
+What would hide the length: asking on the schedule all day (128 MB a day at 8 SimplePIR
+queries per period, 22 MB with two servers), sending each period through a relay that
+unlinks it from the last (periods now count from each trip's start, so they would also
+have to follow one global clock), or receiving all traffic as a broadcast. None is built.
+(Argument.)
 
 ## Traffic
 
@@ -342,12 +394,12 @@ only in what traffic it is told [`fullmap.csv`]:
 | told each period | travel time ÷ all-knowing driver, mean [95% CI] | kB per period |
 |---|---|---|
 | nothing | 1.253 [1.212, 1.299] | 0 |
-| arterial traffic (public file), no private query | 1.076 [1.053, 1.100] | 5.6 |
+| arterial traffic (public file), no private query | 1.076 [1.053, 1.100] | 5.7 |
 | arterial traffic + 2 private cells | 1.005 [0.994, 1.017] | 7.6 |
 | arterial traffic + 8 private cells | 1.006 [0.999, 1.015] | 13.4 |
 | 8 private cells, no arterial file | 1.039 [1.023, 1.058] | 7.8 |
 | 16 private cells, no arterial file | 1.039 [1.021, 1.057] | 15.6 |
-| all traffic, refetched (no PIR) | 1.000 | 17.1 |
+| all traffic, refetched (no PIR) | 1.000 | 17.2 |
 
 Three readings. Traffic matters: a client told nothing takes 25% longer. Private
 queries matter, but few are needed: the arterial file alone leaves 7.6%, and two cells
@@ -357,7 +409,7 @@ two-server queries with public files gzipped; with SimplePIR each private cell c
 5.5 kB, not 1 kB.
 
 And one caution for the project: at this scale the private design (7.6 kB) saves about
-half of what refetching all traffic costs (17.1 kB). That is the whole bandwidth case
+half of what refetching all traffic costs (17.2 kB). That is the whole bandwidth case
 for PIR on a metro's traffic.
 
 ## Cost
@@ -474,6 +526,41 @@ routes all of them. The interval is 10 points wide near 90%, so "the smallest K 
 reaches 90%" moves a lot between samples of 40 to 80 trips. Report coverage at a fixed K
 with its interval instead. The trips that fail are long: their median is 28 km. Even at
 K = 128 only 77% of trips get the best route.
+
+### Which K is enough, and where is it not?
+
+No single K, under the demo's rule of asking for the K/2 cells nearest each end. Coverage
+climbs slowly and a few places set the worst case. 3,025 trips of 1 to 40 km with three
+origins in every cell, so that sparse cells count as much as dense ones
+[`eval/kneeded.js`]:
+
+| K | routed, nearest cells | routed, access lists | best route, nearest cells | best route, access lists |
+|---|---|---|---|---|
+| 8 | 73.3% | 86.2% | 34.4% | 37.0% |
+| 16 | 87.8% [86.6, 89.0] | 98.4% [97.9, 98.8] | 46.8% | 53.0% |
+| 24 | 93.1% | 99.9% | 56.5% | 59.9% |
+| 48 | 97.1% | 100% | 67.7% | 68.7% |
+| 96 | 100% | 100% | 75.8% | 76.0% |
+| 256 | 100% | 100% | 90.5% | 90.5% |
+
+The trips that fail start or end in the hills: the southwest corner toward Pescadero and
+the East Bay hills at the top edge (`eval/results/fig_kneeded.svg`). An origin there
+needs 16 to 48 of its nearest cells before it holds a road to an arterial at all; the
+median origin needs 1, and 7% need more than 8. Each end gets half of K, so the worst
+trip needs K = 96. That is about 2.8 MB with SimplePIR, more than the gzipped map. Part
+of this is the map's edge, where real highways are cut off: 39% of the hard origins are
+within 3 km of it, against 18% of all origins.
+
+Which cells are asked for matters more than how many. "Access lists" is one more public
+table: for every cell, the cells its roads pass through on their way to the nearest
+arterial, most used first (5,493 entries, 11 kB). The client asks for its two end cells,
+then those lists, then the nearest cells. K and the server's view are unchanged. The
+worst origin then needs 15 cells in place of 48, and K = 24 routes 99.9% of trips. It
+does not improve route quality, which stays near half at K = 16; only the exact overlay
+above does that.
+
+Routes are computed on the planned cells directly, not through PIR; `--check` compares
+120 cases with `Client.trip` and all agree. Access lists are not in `protocol/`.
 
 ## The demo
 

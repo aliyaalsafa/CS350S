@@ -1,0 +1,13 @@
+design,compression,oneTimeBytes,tripStartBytes,perTickBytes,medianTicks,perDriveBytes,privateQueryShare,breakEvenDrives
+download_all,raw,4595672,241612,241612,51,12563824,0,0
+simplepir_simplepir,raw,21855826,495102,77150,51,4429752,0.6139,3
+simplepir_xor,raw,20385362,422174,40686,51,2497160,0.3150,2
+map_simplepir,raw,6066136,121406,77150,51,4056056,0.5783,1
+map_xor,raw,4595672,48478,40686,51,2123464,0.1945,0
+xor_xor,raw,663122,206654,40686,51,2281640,0.2503,0
+download_all,gzip,2619742,2326,2326,51,120952,0,0
+simplepir_simplepir,gzip,21582742,462719,44767,51,2745836,0.9903,Infinity
+simplepir_xor,gzip,20112278,389791,8303,51,813244,0.9673,Infinity
+map_simplepir,gzip,4090206,89023,44767,51,2372140,0.9888,Infinity
+map_xor,gzip,2619742,16095,8303,51,439548,0.9395,Infinity
+xor_xor,gzip,390038,174271,8303,51,597724,0.9555,Infinity

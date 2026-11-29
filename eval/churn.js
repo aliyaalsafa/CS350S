@@ -1,6 +1,6 @@
 // In a rush hour, what does it cost a client to keep ALL traffic current without PIR?
 //
-//   node agniv/churn.js [--quick]
+//   node eval/churn.js [--quick]
 //
 // The "download everything" baseline in amortize.js is bracketed by two cases: traffic so
 // sparse that the whole vector gzips to 2 kB, and traffic that does not compress at all.
@@ -11,7 +11,7 @@
 import { gzipSync } from 'node:zlib';
 import { factorToCode } from '../protocol/codec.js';
 import { rushHour } from './traffic_model.js';
-import { loadMap, writeCsv, mean, quantile, QUICK } from './lib.js';
+import { loadMap, writeCsv, mean, quantile, QUICK } from './common.js';
 
 const graph = loadMap('bayarea.json'), traffic = rushHour(graph), arterial = graph.edges.filter(e => e.arterial);
 const codes = () => Uint8Array.from(graph.edges, e => factorToCode(e.weight / e.base));

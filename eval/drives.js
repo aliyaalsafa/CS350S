@@ -1,6 +1,6 @@
 // Q4. Does live traffic through the fixed schedule help real drives, at scale?
 //
-//   node agniv/drives.js [--drives=200] [--part=0/1] [--quick]
+//   node eval/drives.js [--drives=200] [--part=0/1] [--quick]
 //
 // Adapted from eval/traffic_eval.js (4 drives on the Stanford map) to the Bay Area map
 // with a larger sample. Each drive: a random 4 to 25 km trip, and one 400 m crawl (8×)
@@ -9,7 +9,7 @@
 //   live    our client: K traffic queries every T seconds, re-plans inside its corridor
 //   stale   same query schedule, but never re-plans (traffic as of departure)
 //   oracle  not private: re-plans every T over the whole true map
-//   fullmap the design questions.md argues for: the client has downloaded the whole road
+//   fullmap the design agniv/questions.md argues for: the client has downloaded the whole road
 //           map (as offline maps do) and spends its K private queries per period on
 //           traffic alone, for the cells its route enters next. Arterial traffic is the
 //           public backbone file. It routes over the full map with the traffic it knows
@@ -18,12 +18,12 @@
 //
 // Route quality does not depend on the PIR scheme, so both databases use two-server PIR
 // here (no hint to build). `--part=i/n` runs every n-th drive so several processes can
-// share the work; agniv/drives_merge.js joins the parts.
+// share the work; eval/drives_merge.js joins the parts.
 import { partition } from '../protocol/graph.js';
 import { Server, Client } from '../protocol/navigation.js';
 import { Drive } from '../protocol/schedule.js';
 import { factorToCode, codeToFactor } from '../protocol/codec.js';
-import { loadMap, randomTrips, writeCsv, arg, fastOracle, QUICK } from './lib.js';
+import { loadMap, randomTrips, writeCsv, arg, fastOracle, QUICK } from './common.js';
 
 const CELLS = 1024, ROADS_K = +arg('roadsK', 16), TRAFFIC_K = 8, T = 30, SPEED = 13;
 const DRIVES = +arg('drives', QUICK ? 12 : 200);

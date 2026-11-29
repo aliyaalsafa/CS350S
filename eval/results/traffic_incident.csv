@@ -1,2 +1,2 @@
 radiusM,cells,trafficRecordBytes,trafficDbBytes,trafficVectorBytes,trafficHintBytes,fullRebuildMs,segments,dirtyCells,patchEntries,patchBytes,patchBytesP90,serverMs,clientApplyMs,deltaBytes,patchLosesToRefetchVectorAtPerMin
-300,1024,359,367616,241612,1470464,2.21714,54,2,60,600,1020,0.394151,0.343029,270,402.687
+300,1024,359,367616,241612,1470464,0.4766,54,2,60,600,1020,0.0813,0.0632,270,402.6867

@@ -4,11 +4,16 @@ Exploratory; see `README.md`. This file gives the setup, the method behind each
 experiment, the figures, and the limits. The answers themselves, with their tables, are
 in [`questions.md`](questions.md).
 
-The saved drive and amortization results predate the traffic-cache and mid-road speed
-fixes documented in [`../docs/review.md`](../docs/review.md). Treat those travel times
-as historical until the affected experiments are rerun. The old page-performance
-`mapBytes` values after moving fetch into a worker mistakenly measured a terrain
-manifest; the revised harness reads graph download counts from the engine worker.
+Experiments 1, 3, 4 and 5 below, and the parameter check, moved to `../eval/` on
+2026-11-29 and were rerun there on the current protocol, which includes the traffic-cache
+and mid-road speed fixes documented in [`../docs/review.md`](../docs/review.md);
+experiment 9 was added there. The
+drives and the amortization, which that review had marked historical, came out the same
+as the saved results; only gzipped sizes moved, by up to 3%, with the machine.
+
+The old page-performance `mapBytes` values after moving fetch into a worker mistakenly
+measured a terrain manifest; the revised harness reads graph download counts from the
+engine worker.
 
 ## Goals and non-goals
 
@@ -19,14 +24,16 @@ work proportional to what changed.
 This evaluation asks whether the design in `protocol/` meets that goal *at a cost
 worth paying*, which means comparing it with the simplest thing that also meets it:
 download the public map and receive public traffic. It does not evaluate the security
-argument (see `docs/design-notes.md`), symmetric PIR, or malicious servers.
+argument (see `docs/design-notes.md`) beyond measuring one accepted leak (experiment
+10), nor symmetric PIR or malicious servers.
 
 ## Setup
 
 - **Map.** `data/bayarea.json`: a 60 km square from San Francisco to San Jose, 201,763
   intersections, 241,612 road segments, from an OpenStreetMap extract. 1,024 balanced
   cells unless stated. Roads records are 4,815 B (padded), traffic records 359 B.
-- **Protocol.** `protocol/` as of commit `4f12791`. K = 16 cells per trip, 8
+- **Protocol.** `protocol/` as of commit `4f12791` for the experiments still in this
+  folder and `4a7572a` for the ones rerun in `eval/`. K = 16 cells per trip, 8
   traffic queries every T = 30 s, free-flow speed 13 m/s.
 - **Trips.** Origins and destinations are intersections drawn uniformly at random,
   filtered by straight-line distance. Seeds are fixed in each script. This overstates
@@ -34,13 +41,14 @@ argument (see `docs/design-notes.md`), symmetric PIR, or malicious servers.
 - **Machine.** Core i7-1360P laptop in power-saver mode (about 1.3 GHz), Node 20,
   single-threaded JavaScript. One multiply-add takes about 3.4 ns here; compute times
   are 3 to 4 times what the same code takes on a desktop. Byte counts are exact and
-  machine-independent.
+  machine-independent. The experiments rerun in `eval/` used an Apple M4 and Node 23:
+  their timings are about 5 times faster, and gzipped sizes differ by up to 3%.
 - **Not in the loop.** No real network (latency is modelled), no real traffic data
   (incidents are synthetic), one map.
 
 ## Experiments
 
-### 1. Bytes: PIR against downloading the map (`amortize.js`)
+### 1. Bytes: PIR against downloading the map (`eval/amortize.js`)
 
 Per-drive traffic and backbone bytes are measured from `Server.log` over 40 simulated
 drives (median 51 periods, 25 minutes); roads bytes use the schemes' exact message
@@ -48,7 +56,7 @@ sizes, checked against the log. Public files are sized raw and gzipped; PIR answ
 hints are incompressible. The "sparse" case has 50 active 300 m incidents (1.1% of
 segments); the "dense" case assumes nothing compresses.
 
-![Cumulative client bytes against drives](results/fig_amortize.png)
+![Cumulative client bytes against drives](../eval/results/fig_amortize.png)
 
 With sparse traffic, downloading wins from the first drive and the gap widens. With
 dense traffic every PIR design overtakes it within 3 drives, and the cheapest is the
@@ -66,26 +74,26 @@ intersections. Regions with fewer than 2,000 intersections (water, hills) are sk
 The hint tracks the record size. The region's own map shrinks with its area. Naming a
 smaller region therefore makes PIR look worse against downloading, not better.
 
-### 3. Single-server traffic (`traffic_rate.js`)
+### 3. Single-server traffic (`eval/traffic_rate.js`)
 
 40 random 300 m incidents are applied to a SimplePIR traffic database and cleared again;
 for each we record segments changed, patch size, and server and client time. A client's
 patched hint is checked against the server's at the end. Costs are linear in the
 incident rate, so the rate sweep is the per-incident measurement scaled.
 
-![Client bytes per minute against incident rate](results/fig_traffic_rate.png)
+![Client bytes per minute against incident rate](../eval/results/fig_traffic_rate.png)
 
 Hint patches cost more than the changed bytes they encode, and the client still pays
 for its queries on top. Above about 400 incidents a minute, patching costs more than
 refetching the whole traffic vector.
 
-### 4. Live traffic on real drives (`drives.js`)
+### 4. Live traffic on real drives (`eval/drives.js`)
 
 263 drives of 4 to 25 km. Two periods after departure, a 400 m jam (8× slower) appears
 40% of the way along the K-cell client's planned route. The same scenario is replayed
 for each client. Intervals are percentile bootstraps over drives (2,000 resamples).
 
-![Travel time against the all-knowing driver](results/fig_drives_bayarea.png)
+![Travel time against the all-knowing driver](../eval/results/fig_drives_bayarea.png)
 
 Trips the K-cell client cannot route at all are excluded, which favours it. The jam is
 placed on its route by construction, so the result is conditional on an incident that
@@ -96,7 +104,7 @@ alone (the cells its route enters next, plus the public arterial traffic). It is
 simulated directly on the graph: a traffic record gives it the true factor of each road
 in that cell, as one byte, and it routes over the full map with what it knows.
 
-### 5. A rush hour, and a client that holds the whole map (`traffic_model.js`, `churn.js`, `fullmap.js`)
+### 5. A rush hour, and a client that holds the whole map (`eval/traffic_model.js`, `eval/churn.js`, `eval/fullmap.js`)
 
 The traffic model keeps 60 congested corridors (arterial roads within 1 to 3 km of a
 point, 2 to 5 times slower, mean life 20 periods) and 150 local incidents (all roads
@@ -110,7 +118,7 @@ A client keeps the last value it was told for a road. The reference is a driver 
 every road's true weight every period; it re-plans greedily and cannot see the future,
 so a client can occasionally beat it.
 
-![Travel time against bytes per period, for a client with the whole map](results/fig_fullmap.png)
+![Travel time against bytes per period, for a client with the whole map](../eval/results/fig_fullmap.png)
 
 Two private cells per period plus the public arterial file are indistinguishable from
 the reference (1.005, 95% CI 0.994 to 1.017). Without the arterial file, private cells
@@ -147,6 +155,29 @@ second visit in the same profile. "Ready" is the moment the page accepts a trip.
 Headless Chrome has no GPU here, so frame times are pessimistic.
 
 ![The page before and after](results/fig_pageperf.png)
+
+### 9. The K each trip needs (`eval/kneeded.js`)
+
+Three origins in every one of the 1,024 cells, each with a destination 1 to 40 km away
+(3,025 trips). For each trip the script finds the smallest K, on a ladder from 2 to
+1,024, whose planned cells plus the backbone contain a route, a route within 5% of the
+best, and the best route. For each origin it also counts how many of its nearest cells
+it takes to reach an arterial. Two public rules for choosing cells are compared: the
+demo's (the K/2 cells nearest each end) and one that first asks for a published
+per-cell list of the cells on the way to the nearest arterial. Routes are computed on
+the planned cells directly; `--check` compares 120 cases with `Client.trip`.
+
+![Cells an origin needs to reach an arterial, by cell](../eval/results/fig_kneeded.svg)
+
+### 10. Session lengths over repeated trips (`repeat.js`)
+
+200 commutes of 4 to 25 km, repeated for 30 days. The server is given the origin and
+each day's traffic (one state of the rush-hour model, frozen for the drive) and assumes
+the fastest route. After each day it keeps the destinations whose predicted drive
+matches what it observed: the exact number of 30 s periods; the same with each drive up
+to 5% longer or shorter than predicted; or only which of five padded session lengths.
+Traffic is either redrawn every day or advanced one period a day. All of this favours
+the server, so the counts are upper bounds on what it learns under this traffic model.
 
 ## Threats to validity
 

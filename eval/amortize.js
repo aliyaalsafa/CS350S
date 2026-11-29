@@ -1,6 +1,6 @@
 // Q1. After how many drives does PIR beat downloading the map?
 //
-//   node agniv/amortize.js [--drives=40] [--quick]
+//   node eval/amortize.js [--drives=40] [--quick]
 //
 // Four designs on the Bay Area map (1024 balanced cells, K = 16 roads cells per trip,
 // 8 traffic queries every T = 30 s):
@@ -26,7 +26,7 @@ import { Drive } from '../protocol/schedule.js';
 import { encodeRoads, encodeTraffic } from '../protocol/codec.js';
 import { N_LWE } from '../protocol/simplepir.js';
 import { rng } from '../data/synthetic.js';
-import { loadMap, randomTrips, writeCsv, median, quantile, arg, wire, QUICK } from './lib.js';
+import { loadMap, randomTrips, writeCsv, median, quantile, arg, wire, QUICK } from './common.js';
 
 const CELLS = 1024, ROADS_K = 16, TRAFFIC_K = 8, T = 30, SPEED = 13;
 const DRIVES = +arg('drives', QUICK ? 8 : 40);

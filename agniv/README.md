@@ -1,7 +1,7 @@
 # agniv/
 
 Exploratory work by Agniv (with Claude). **Not production quality**: scripts here are
-written to answer one question each, and they read `../protocol` and `../eval/common.js`
+written to answer one question each, and they read `../protocol` and `../eval`
 without changing them. Results land in `agniv/results/`, never in `eval/results/`.
 Anything that holds up can be promoted into `eval/` by the team.
 
@@ -11,26 +11,35 @@ the setup, the method of each experiment, the figures, and the limits.
 
 | script | question | output |
 |---|---|---|
-| `amortize.js` | After how many drives does PIR beat downloading the map? | `amortize*.csv` |
 | `shard.js` | What does relaxing privacy to IP-geolocation granularity buy? | `shard*.csv` |
-| `traffic_rate.js` | Can traffic be single-server? What do hint patches cost a client? | `traffic_*.csv` |
-| `drives.js`, `drives_merge.js` | Does live traffic help real drives? What if the client held the whole map? (263 Bay Area drives) | `drives_*.csv` |
-| `traffic_model.js`, `churn.js` | A synthetic rush hour; what keeping all traffic current costs without PIR | `churn.csv` |
-| `fullmap.js` | With the whole map downloaded, how many private traffic queries are needed, in busy traffic? | `fullmap*.csv` |
 | `overlay.js`, `coverage.js` | Can the public layer be exact? How does coverage grow with K? | `overlay*.csv`, `coverage.csv` |
 | `e2e.js`, `scale.js` | Trip latency on a phone network; server cost; larger maps | `e2e*.csv`, `server_cost.csv`, `scale*.csv` |
-| `params.js` | Are the SimplePIR parameters correct for our database sizes? | `params.csv` |
+| `repeat.js` | What do a commuter's session lengths give away over many days? | `repeat*.csv` |
 | `pageperf.mjs` | How fast is the demo page? (headless Chrome) | `pageperf.csv` |
 
+**Promoted to `eval/` on 2026-11-29**, rerun there on the current protocol, with results
+in `eval/results/` and commands in the top-level README:
+
+| script | question |
+|---|---|
+| `eval/amortize.js` | After how many drives does PIR beat downloading the map? |
+| `eval/traffic_model.js`, `eval/churn.js` | A synthetic rush hour; what keeping all traffic current costs without PIR |
+| `eval/traffic_rate.js` | Can traffic be single-server? What do hint patches cost a client? |
+| `eval/drives.js`, `eval/drives_merge.js` | Does live traffic help real drives? What if the client held the whole map? |
+| `eval/fullmap.js` | With the whole map downloaded, how many private traffic queries are needed, in busy traffic? |
+| `eval/kneeded.js` | Which K does each trip need, and where on the map is it large? |
+| `eval/params.js` | Are the SimplePIR parameters correct for our database sizes? |
+
 ```bash
-bash agniv/reproduce.sh            # everything except pageperf; about two hours on this laptop
-bash agniv/reproduce.sh --quick    # small samples, about 10 minutes; overwrites results/
+bash agniv/reproduce.sh            # everything still here except pageperf
+bash agniv/reproduce.sh --quick    # small samples; overwrites results/
 ```
 
 All scripts are Node 20+, no packages, seeded. `plot.py` draws the figures (matplotlib).
 `pageperf.mjs` needs `playwright-core` from any checkout and a local Chrome.
 
-The machine these numbers come from is a 13th-gen Core i7-1360P laptop running in
-power-saver mode (about 1.3 GHz), so absolute compute times are 3 to 4 times slower than
-the same code on the M-series MacBook used for `eval/results/`. Byte counts do not
-depend on the machine.
+The machine the numbers in `agniv/results/` come from is a 13th-gen Core i7-1360P laptop
+running in power-saver mode (about 1.3 GHz), so absolute compute times are 3 to 4 times
+slower than the same code on the M-series MacBooks used for `eval/results/`. Byte counts
+do not depend on the machine, except gzipped sizes, which differ by up to 3% between the two
+(different Node and zlib builds).

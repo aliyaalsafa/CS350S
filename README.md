@@ -4,7 +4,7 @@ CS 350S project: route privately over a road network served by PIR, with cheap t
 
 ```bash
 python3 -m http.server 8000     # from the repo root, then open http://localhost:8000/demo/
-node --test test/               # PIR and protocol tests (Node 20+)
+node --test test/*.test.js      # PIR and protocol tests (Node 20+)
 ```
 
 The demo opens on the Bay Area (San Francisco to San Jose, 60 × 60 km, 242k road segments, 1024 cells); `?map=stanford` or the switch in the header gives the original 30 km Stanford / Palo Alto map. Pick a landmark in the from / to boxes or click the map; `?from=…&to=…&k=…` links restore a trip. The page never waits on the protocol: `demo/engine.js` runs it in a worker and `demo/streets.js` draws the street map in another. The roads hint (5 billion multiply-adds for the Bay Area) is built across more workers on the first visit and kept in IndexedDB for later ones. If the browser keeps an old copy of the scripts after an edit, hard-reload or serve with caching off.
@@ -28,8 +28,22 @@ node eval/map_eval.js           # route found / stretch vs K and cells; per-trip
 node eval/traffic_eval.js       # incident update cost vs baseline; simulated drives with live traffic, freshness
 node eval/cell_tradeoff.js      # cell size: padding vs K needed vs per-trip and hint bytes
 node eval/cell_tradeoff.js --map=bayarea.json --maxKm=40   # same, on the Bay Area map (build it with data/prepare_map.py --pbf)
+node eval/params.js             # SimplePIR parameters against our database sizes: decoding margin, checked on a worst-case database
+node eval/amortize.js           # baseline: PIR against downloading the map and refetching all traffic, up front and per drive
+node eval/churn.js              # baseline: all Bay Area traffic as one public file, in a synthetic rush hour (traffic_model.js)
+node eval/traffic_rate.js       # what SimplePIR hint patches cost every client as incidents get more frequent
+node eval/kneeded.js            # the K each trip needs and where on the map it is large (~2 min; --check compares with Client.trip)
+for i in 0 1 2 3 4 5 6 7; do node eval/drives.js --drives=240 --part=$i/8 & done; wait
+node eval/drives_merge.js       # Bay Area drives with a jam on the route: live, stale, all-knowing, and a client holding the whole map
+for i in 0 1 2 3 4 5 6 7; do node eval/fullmap.js --drives=160 --part=$i/8 & done; wait
+node eval/fullmap.js --merge    # whole map downloaded: how many private traffic queries a rush hour needs (reads churn.csv)
 python3 eval/plot.py            # fig_*.png for the report
 ```
+
+The scripts from `params.js` to `fullmap.js` began as exploratory experiments in `agniv/` and were
+promoted on 2026-11-29, after rerunning on the current protocol. [`agniv/questions.md`](agniv/questions.md)
+discusses what they show: at this scale, downloading the map and refetching public traffic
+is the baseline every PIR design here has to beat.
 
 The embedding comparison runs in `Reversible_Subgraph_Embedding/` (see its README for the venv):
 
@@ -45,11 +59,11 @@ cd Reversible_Subgraph_Embedding/src
 | folder | what it holds | rule |
 |---|---|---|
 | `protocol/` | **Security.** `simplepir.js`: single-server LWE PIR with incremental hint patches. `xorpir.js`: two-server XOR PIR. `codec.js`: binary record formats. `navigation.js`: the Roads DB (static geometry, SimplePIR by default) and Traffic DB (one byte per road, also SimplePIR by default, so one server suffices; two-server XOR PIR optional), and the client's K-cell trip. `schedule.js`: the fixed traffic-query schedule while driving. `graph.js`: partitioning, Dijkstra, and `router` (repeated shortest paths over the whole graph, for ground truth). | All privacy decisions live here. No DOM, no drawing. |
-| `eval/` | **Evaluation.** Benchmarks and simulations; CSVs and figures in `eval/results/`. | Measures through the protocol; the true graph is used only as ground truth. |
-| `test/` | `node --test test/`: PIR correctness, hint patch = rebuild, constant server view per trip and per tick, and `traffic.test.js`: after any sequence of slowdowns and clears the client holds exactly the server's weights. | |
+| `eval/` | **Evaluation.** Benchmarks and simulations; CSVs and figures in `eval/results/`. | Measures through the protocol; the true graph is used only as ground truth. Two exceptions compute on the graph directly: `fullmap.js` (a client design that is not built) and `kneeded.js` (checked against the protocol with `--check`). |
+| `test/` | `node --test test/*.test.js`: PIR correctness, hint patch = rebuild, constant server view per trip and per tick, and `traffic.test.js`: after any sequence of slowdowns and clears the client holds exactly the server's weights. | |
 | `data/` | **Map data.** `prepare_map.py` downloads OSM roads (Overpass, or a local Geofabrik `.osm.pbf` with `--pbf`), landmarks, and terrain tiles. Stanford: `graph.json`, `places.json`, `terrain.json`. Bay Area: `bayarea.json`, `places_bayarea.json`, `terrain_bayarea.json`. Tiles for both in `terrain/`. `synthetic.js` is the fallback city. | Plain data in, plain data out. |
 | `demo/` | **UI.** `index.html`, `style.css`, `main.js` (input, readouts, and the SVG overlay), `engine.js` (worker: plays the server and the client through the public protocol API, scheduled traffic checks, drives), `streets.js` (worker: draws relief, streets, and cell boundaries to a bitmap), `hint-worker.js` (computes rows of the SimplePIR hint in parallel), `terrain.js` (relief shading), `handwriting.js` with `handwrite.py` and `hw/` (optional handwritten headings). | Shows only what `Server.log` recorded as "the server's view" and never reaches around the protocol. |
-| `agniv/` | **Exploratory.** One-question experiments and their results; start with `agniv/questions.md`. | Not production quality. Reads `protocol/` and `eval/common.js`, changes neither. |
+| `agniv/` | **Exploratory.** One-question experiments and their results; start with `agniv/questions.md`. | Not production quality. Reads `protocol/` and `eval/`, changes neither. What holds up is promoted into `eval/`. |
 
 ## Contracts
 

@@ -72,6 +72,13 @@ Saved drive figures and travel-time tables predate these fixes. They are marked 
 historical and must be rerun before making quantitative claims about the corrected
 simulator. The complete historical experiments were not rerun during this audit.
 
+Update, November 29, 2026: the 263 Bay Area drives, the amortization and the full-map
+rush-hour drives were rerun on the corrected simulator when they moved from `agniv/` to
+`eval/`. All three reproduce the saved numbers, so the fixes do not change them. In
+those scenarios a jam appears ahead of the car and does not clear during the drive, and
+the full-map drives use their own simulation. `eval/results/drives.csv` (four Stanford
+drives, `traffic_eval.js`) was not rerun.
+
 ## What the measurements do and do not establish
 
 - `pir_updates.csv` measures an incremental patch against a full hint rebuild of the

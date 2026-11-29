@@ -1,8 +1,9 @@
-// Join drives_part*.csv into drives_bayarea.csv and summarise with bootstrap intervals.
-//   node agniv/drives_merge.js
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+// Join drives_part*.csv into drives_bayarea.csv (removing the parts) and summarise with
+// bootstrap intervals.
+//   node eval/drives_merge.js
+import { readFileSync, readdirSync, existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { RESULTS, writeCsv, bootstrap, median, mean, quantile } from './lib.js';
+import { RESULTS, writeCsv, bootstrap, median, mean, quantile } from './common.js';
 
 const read = name => {
   const [head, ...lines] = readFileSync(join(RESULTS, name), 'utf8').trim().split('\n');
@@ -12,6 +13,7 @@ const read = name => {
 const parts = readdirSync(RESULTS).filter(f => /^drives_part\d+\.csv$/.test(f));
 const rows = (parts.length ? parts.flatMap(read) : read('drives_bayarea.csv')).sort((a, b) => a.trip - b.trip);
 if (parts.length || !existsSync(join(RESULTS, 'drives_bayarea.csv'))) writeCsv('drives_bayarea.csv', rows);
+for (const f of parts) unlinkSync(join(RESULTS, f));
 
 const summary = [];
 const add = (group, xs, metric, values) => {

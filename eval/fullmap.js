@@ -1,10 +1,10 @@
 // If the client holds the whole road map, how many private traffic queries per period does
 // it need, and does it need the public arterial traffic file at all?
 //
-//   node agniv/fullmap.js [--drives=120] [--part=0/1] [--quick]
-//   node agniv/fullmap.js --merge          (join fullmap_part*.csv and summarise)
+//   node eval/fullmap.js [--drives=120] [--part=0/1] [--quick]
+//   node eval/fullmap.js --merge          (join fullmap_part*.csv and summarise)
 //
-// questions.md argues for downloading the road map and using PIR for traffic alone.
+// agniv/questions.md argues for downloading the road map and using PIR for traffic alone.
 // drives.js tested that with one jam per drive. Here traffic is a rush hour. At any time
 // the Bay Area has 60 congested corridors (the arterial roads within 1 to 3 km of a point,
 // 2 to 5 times slower, lasting 20 periods on average) and 150 local incidents (every road
@@ -24,7 +24,7 @@ import { partition } from '../protocol/graph.js';
 import { factorToCode, codeToFactor } from '../protocol/codec.js';
 import { nearest } from '../protocol/navigation.js';
 import { rushHour } from './traffic_model.js';
-import { loadMap, randomTrips, writeCsv, arg, fastOracle, bootstrap, median, mean, quantile, RESULTS, QUICK } from './lib.js';
+import { loadMap, randomTrips, writeCsv, arg, fastOracle, bootstrap, median, mean, quantile, RESULTS, QUICK } from './common.js';
 
 const VARIANTS = [['oracle'], ['blind', 0, false], ...[0, 2, 4, 8, 16].map(K => [`K${K}_arterial`, K, true]), ...[2, 4, 8, 16].map(K => [`K${K}`, K, false])];
 

@@ -62,3 +62,30 @@ export const arg = (name, fallback) => {
   const hit = process.argv.find(a => a.startsWith(`--${name}=`));
   return hit ? hit.split('=')[1] : fallback;
 };
+
+export const QUICK = process.argv.includes('--quick');
+
+// Percentile bootstrap confidence interval for a statistic of one sample.
+export function bootstrap(xs, stat, { reps = 2000, seed = 1, level = 0.95 } = {}) {
+  const random = rng(seed), out = new Float64Array(reps), n = xs.length, draw = new Array(n);
+  for (let r = 0; r < reps; r++) {
+    for (let i = 0; i < n; i++) draw[i] = xs[Math.floor(random() * n)];
+    out[r] = stat(draw);
+  }
+  out.sort();
+  return [out[Math.floor(((1 - level) / 2) * reps)], out[Math.min(reps - 1, Math.floor(((1 + level) / 2) * reps))]];
+}
+
+// Ground-truth shortest paths over the full graph (adjacency built once, live weights).
+export { router as fastOracle } from '../protocol/graph.js';
+
+// Sum the server's log by database: what actually crossed the wire.
+export function wire(log, from = 0) {
+  const out = { up: 0, down: 0, roads: 0, traffic: 0, backbone: 0, queries: 0 };
+  for (let i = from; i < log.length; i++) {
+    const q = log[i];
+    out.up += q.up; out.down += q.down; out[q.db] += q.up + q.down;
+    if (q.db !== 'backbone') out.queries++;
+  }
+  return out;
+}

@@ -1,6 +1,6 @@
 // Parameter check for protocol/simplepir.js (n = 1024, q = 2^32, σ = 6.4, p = 256).
 //
-//   node agniv/params.js [--quick]
+//   node eval/params.js [--quick]
 //
 // Correctness: decoding recovers D[r][j] when |Σ_c D[r][c]·e_c| < Δ/2 with Δ = 2^24.
 // The worst case is a row of all 255s, where the noise has standard deviation
@@ -8,7 +8,7 @@
 // and check it empirically on an all-255 database.
 // Security: one query exposes `cols` LWE samples under one secret.
 import * as spir from '../protocol/simplepir.js';
-import { writeCsv, QUICK } from './lib.js';
+import { writeCsv, QUICK } from './common.js';
 
 const DELTA = 2 ** 24, rows = [];
 for (const cols of [256, 1024, 4096, 16384, 65536]) {

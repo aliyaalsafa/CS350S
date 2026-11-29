@@ -95,14 +95,24 @@ largest; `codec.js`).
   using the service. These are the same for everyone.
 - **Trip start time and duration:** the server sees when a client starts sending traffic
   queries and when it stops. A client can mask this by starting the schedule before
-  departure and continuing it after arrival, at a cost in bandwidth.
+  departure and continuing it after arrival, at a cost in bandwidth. This is the largest
+  leak we have measured (`agniv/repeat.js`, synthetic traffic, origin taken as known):
+  one drive's length leaves a median 1% of the map's intersections as possible
+  destinations, and because the server knows each day's traffic, 30 days of the same
+  commute leave 1 to 42 of them. Padding sessions to five fixed lengths leaves a fifth
+  of the map after one trip and 380 to 15,051 intersections after 30 days. See "What
+  does the length of a drive give away?" in `agniv/questions.md`.
 - **Network address:** reveals the client's approximate location (IP geolocation). Our
   progress report scoped privacy to this granularity: we hide everything finer than what
   the network address already gives away. Clients wanting more should use an OHTTP relay
   or a VPN.
 - **Feasibility:** a trip that fails under K cells + backbone fails locally and silently;
   the client must not fall back to a larger K, or the fallback would leak a long trip.
-  Using a few public K sizes would leak only which size was chosen.
+  Using a few public K sizes would leak only which size was chosen. The silence ends at
+  the trip start: `schedule.js` treats a drive with no route as arrived, so no periodic
+  queries follow, and the server can tell that the trip failed. Failures are not spread
+  evenly: at K = 16 they are trips that start or end in the hills (`eval/kneeded.js`),
+  so a failure also says roughly where. Sending a dummy session would hide it.
 
 ## Not protected
 
