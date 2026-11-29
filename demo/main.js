@@ -508,8 +508,6 @@ for (const [id, key] of [['from', 'o'], ['to', 'd']])
 for (const a of document.querySelectorAll('[data-map]')) a.classList.toggle('is-on', a.dataset.map === mapName);
 
 document.addEventListener('click', event => {
-  // Footnotes are collapsed; following a footnote mark opens them first.
-  if (event.target.closest('a[href^="#fn-"]')) document.querySelector('.notes').open = true;
   // The "i" on a box opens a note on how to read it. A figure opens large with its
   // explanation underneath. Both close on the × or on a click outside the text.
   const info = event.target.closest('[data-info]'), figure = event.target.closest('[data-figure]');

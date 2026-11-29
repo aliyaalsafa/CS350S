@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>private navigation</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
   <!-- Fonts load without blocking the page. main.js starts engine.js (a worker), which downloads the map and runs the protocol. -->
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,20 +83,22 @@
         </div>
         <h2 id="how" class="label" data-hw="">how it works</h2>
         <div class="panel pad how">
+          <p><b>Goal.</b> Directions from A to B that keep up with traffic, without the map service learning A, B or the route.</p>
+          <p><b>Threat model.</b> One honest-but-curious server holds the roads and the live traffic. It sees every query: its contents, its size, how many there are and when they arrive.</p>
+          <p><b>Protocol.</b> K is a public constant, the slider above the map.</p>
           <ol>
-            <li><b data-hw="cardinal">Partition.</b> Each cell has a roads record and a separate traffic record. Our rectangular partitions are inspired by hierarchical private routing <a href="#ref-3">[3]</a>; this demo does not implement HPRoP's partitioning or routing algorithm.<sup><a href="#fn-a">a</a></sup></li>
-            <li><b data-hw="cardinal">Fetch privately.</b> For the selected public setting, each trip fetches <b>K</b> cells: about half near each endpoint, topped up along the corridor when those groups overlap. It sends K roads queries and K traffic queries using a prototype implementation of SimplePIR <a href="#ref-6">[6]</a>. Responses have a fixed size within each database. Every client also downloads the same public highway backbone, which can connect trips spanning many more than K cells.<sup><a href="#fn-b">b</a></sup></li>
-            <li><b data-hw="cardinal">Route locally.</b> The client runs Dijkstra on the fetched cells plus the public backbone. Missing local streets can make the route longer or leave no connection.<sup><a href="#fn-c">c</a></sup></li>
-            <li><b data-hw="cardinal">Update incrementally.</b> Click “report slowdown,” then the map, to make nearby roads 6× slower. Gold roads show the server's current traffic immediately. The route changes only after its next scheduled traffic check. We patch the linear SimplePIR hint for changed traffic bytes; this is different from Ma et al.'s incremental offline/online PIR construction <a href="#ref-4">[4]</a>.<sup><a href="#fn-d">d</a></sup></li>
+            <li><b data-hw="cardinal">Partition.</b> The map is cut into public cells. Each has a roads record and a traffic record (one byte per road), padded to a common size.</li>
+            <li><b data-hw="cardinal">Fetch privately.</b> The client fetches roads and traffic for K cells, those nearest each endpoint, by PIR <a href="#ref-1">[1</a>, <a href="#ref-6">6]</a>, which hides which records are read. Highways are public and downloaded whole.</li>
+            <li><b data-hw="cardinal">Route locally.</b> Dijkstra on the client, over the K cells and the highways.</li>
+            <li><b data-hw="cardinal">Update incrementally.</b> Every 30 s the client fetches the K traffic records again and reroutes. A jam changes a few traffic bytes; the server patches the PIR hint, a digest each client holds, instead of rebuilding it.</li>
           </ol>
+          <p><b>Server's view.</b> Identical for every trip: K roads queries, then K traffic queries per period, every answer a fixed size. K never depends on the trip, so the queries in a period say nothing about distance or reroutes. How long the client keeps asking still shows how long the drive was.</p>
+          <p><b>Leakage.</b> K, the cell layout, when a trip starts and ends, and the client's network address.</p>
+          <p><b>Cost.</b> The client has side streets for only K cells, so its route can be longer than the best one (the stretch under the map) or missing. It never asks for more, since that would reveal a long trip.</p>
+          <p><b>Related work.</b> Wu et al. <a href="#ref-2">[2]</a> and HPRoP <a href="#ref-3">[3]</a> serve precomputed routes; here the client routes over raw roads. Ma et al. <a href="#ref-4">[4]</a> update hints for a different family of PIR schemes.</p>
           <details class="notes">
-          <summary>notes a–d</summary>
-          <ol class="footnotes" type="a">
-            <li id="fn-a">Records are padded to the largest in their own database. Balanced cells use median node splits, which usually reduce the largest roads record compared with a uniform grid. The reduction depends on the map and cell count; dense areas can then need more cells per trip.</li>
-            <li id="fn-b">K and the cell layout are public; only <i>which</i> K cells stays hidden. K can't grow with the trip's distance, because the server counts queries and would learn roughly how far you're going. Choosing among a few fixed sizes (say 8, 16, or 32) would leak only which size you used. Fetching a coarse highway-level overlay for long trips is another option.</li>
-            <li id="fn-c"><b>Stretch</b> measures route quality: the private route's cost divided by the best route's cost, where cost is length with highways weighted 0.6× and jammed roads 6×. A stretch of 1.00× means the client found the best route; 1.14× means the route is 14% worse because the best one left the fetched cells. The client can't know the best route without the whole map, so the demo computes it on the server's side only to score the private route. A real deployment wouldn't.</li>
-            <li id="fn-d">The browser simulates both server and client and performs the PIR arithmetic; it does not contact a remote PIR service. This implementation uses a non-cryptographic generator for the public matrix and has no independent security audit. An open route sends K traffic queries every 5 s. Driving sends min(8, K) traffic queries per simulated 30 s, plus all public highway traffic; the animation advances a period roughly every 450 ms plus computation. A check can change the route or just its cost. Driving refreshes only the next queried route cells and the backbone; other traffic can stay stale. “Clear traffic” restores free flow on the server, and the client learns it on schedule. Reports here are simulated, not private phone reports or real traffic feeds. See <code>protocol/simplepir.js</code> and <code>protocol/schedule.js</code>.</li>
-          </ol>
+            <summary>limitations</summary>
+            <p>Both sides run in this browser; nothing is sent to a real server. Our SimplePIR is unaudited and expands its public matrix with a non-cryptographic generator. Traffic reports are simulated. The demo checks an open route every 5 s, and a drive plays 30 s periods in fast motion with at most 8 queries each.</p>
           </details>
         </div>
 

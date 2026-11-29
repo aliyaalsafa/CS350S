@@ -103,18 +103,17 @@ button:hover { border-color: var(--route); color: var(--route); }
 .meter b { font-weight: 400; text-align: right; }
 #update-note { margin: 10px 0 0; color: var(--ink); }
 
-.how ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 16px; line-height: 1.4; }
+/* Laid out like a paper's summary: a run-in label per item, the protocol as numbered steps. */
+.how p, .how ol { margin: 0 0 7px; font-size: 16px; line-height: 1.4; }
+.how ol { padding-left: 20px; display: grid; gap: 4px; }
 .how b { font-weight: 500; }
 .how a, .refs a { color: var(--route); text-decoration: none; }
-.how sup { font: 10px var(--mono); margin-left: 1px; }
-.how .footnotes b, .traffic b { font-weight: 400; color: var(--ink); }
+.traffic b { font-weight: 400; color: var(--ink); }
 .notes { margin-top: 12px; border-top: 1px solid #dde0d8; padding-top: 8px; }
 .notes summary { font: 10.5px var(--mono); color: var(--quiet); cursor: pointer; }
 .notes summary:hover { color: var(--route); }
-.how .footnotes { margin: 6px 0 0; padding: 0 0 0 18px; display: grid; gap: 4px;
-  font: 10.5px/1.55 var(--mono); color: var(--quiet); }
-.footnotes code { font: inherit; color: var(--ink); }
-.footnotes li:target, .refs li:target { background: color-mix(in srgb, var(--warm) 22%, transparent); }
+.notes p { margin: 6px 0 0; font-size: 14px; line-height: 1.4; color: var(--quiet); }
+.refs li:target { background: color-mix(in srgb, var(--warm) 22%, transparent); }
 .refs { margin: 0; padding: 12px 12px 12px 32px; display: grid; gap: 4px; font-size: 14px; line-height: 1.35; }
 .refs a { text-decoration: none; }
 .places circle { fill: var(--ink); }
