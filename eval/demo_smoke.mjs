@@ -2,6 +2,8 @@
 // PLAYWRIGHT=/path/to/playwright-core node eval/demo_smoke.mjs
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const origin = process.env.DEMO_ORIGIN ?? 'http://127.0.0.1:8000';
@@ -27,7 +29,8 @@ try {
         return worker;
       };
     });
-    const params = new URLSearchParams({ map, from, to });
+    const partition = process.env.DEMO_PARTITION ?? 'balanced';
+    const params = new URLSearchParams({ map, from, to, partition });
     await page.goto(`${origin}/demo/?${params}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__engineEvents.some(e => e.type === 'trip'), null, { timeout: 120000 });
     const initial = await page.evaluate(() => {
@@ -40,6 +43,7 @@ try {
     assert.ok(initial.found, `${map}: landmark route exists`);
     assert.equal(initial.roads, initial.K);
     assert.equal(initial.traffic, initial.K);
+    assert.equal(await page.locator('#fetched .cell').first().evaluate(e => e.tagName.toLowerCase()), partition === 'graph' ? 'path' : 'rect');
     const clickRoute = async () => {
       const point = await page.evaluate(() => {
         const path = document.getElementById('ride');
@@ -71,8 +75,26 @@ try {
       await page.locator('#balanced').click();
       await page.waitForFunction(() => /is-on/.test(document.getElementById('balanced').className) && !document.getElementById('drive').disabled, null, { timeout: 120000 });
     }
+    if (partition === 'graph') {
+      if (map === 'stanford') {
+        await page.locator('#graph').click();
+        await page.waitForFunction(() => !document.getElementById('drive').disabled, null, { timeout: 120000 });
+        const cached = await page.evaluate(() => window.__engineEvents.filter(e => e.type === 'ready').at(-1));
+        assert.equal(cached.kind, 'graph'); assert.equal(cached.hintFrom, 'cache');
+      }
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__engineEvents.some(e => e.type === 'trip'), null, { timeout: 120000 });
+      const ready = await page.evaluate(() => window.__engineEvents.find(e => e.type === 'ready'));
+      assert.equal(ready.kind, 'graph'); assert.equal(ready.hintFrom, 'cache'); assert.ok(ready.partitionBytes > 0);
+      assert.equal(ready.shapes.paths.length, ready.count);
+    }
+    if (process.env.DEMO_SCREENSHOT_DIR) {
+      mkdirSync(process.env.DEMO_SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.DEMO_SCREENSHOT_DIR, `${map}-${partition}.png`) });
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth);
+    if (process.env.DEMO_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.DEMO_SCREENSHOT_DIR, `${map}-${partition}-mobile.png`) });
     assert.deepEqual(errors, [], `${map}: no browser errors`);
     console.log(`${map}: route, scheduled slowdown/clear, drive budget, ${map === 'stanford' ? 'partition changes, ' : ''}mobile layout passed`);
     await context.close();

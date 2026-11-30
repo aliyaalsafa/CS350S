@@ -20,6 +20,24 @@ backbone, Dijkstra, and a browser-simulated SimplePIR server, rather than the pl
 embedding search / A* service. It is an educational prototype, not an audited private
 navigation deployment.
 
+The demo now has a **graph-aware** partition option alongside balanced rectangles and
+the uniform grid. Open `demo/?partition=graph` (or add `&partition=graph` to a shared
+trip). Cuts are prepared offline, while routing and traffic refresh still use the
+normal PIR protocol and public highway backbone. The sampled cell shapes are only a
+visualization; query planning uses public intersection membership. Its extra public
+metadata is included in the upfront-download bar.
+
+Rebuild `demo/cells_graph.json` and `demo/cells_bayarea.json` after changing map data:
+
+```bash
+node agniv/build_demo_partitions.js   # about a minute; graph cuts and display contours
+```
+
+Each asset includes the source map's SHA-256 digest. A missing or stale asset shows an
+error with a working mode switch. Balanced and graph-aware hints have separate browser
+cache slots. The graph-aware cells use the research cut algorithm; they are not the
+exact-distance overlay or private-reporting prototype.
+
 All scripts are Node and need no packages; `plot.py` needs matplotlib. Results land in `eval/results/`.
 
 ```bash

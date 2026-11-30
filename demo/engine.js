@@ -6,6 +6,7 @@ import { Server, Client } from '../protocol/navigation.js';
 import { Drive } from '../protocol/schedule.js';
 import { computeHint } from '../protocol/simplepir.js';
 import { syntheticCity } from '../data/synthetic.js';
+import { assignedPartition } from '../protocol/cells.js';
 
 const BINS = 64;           // street buckets per side, for culling in the renderer
 const TICK_MS = 450;       // while driving: wall-clock time per simulated traffic period
@@ -15,13 +16,15 @@ const AHEAD = 48;          // roads queries to keep prepared while idle (the K s
 
 let file, cells, graph, part, server, client, truth, ready = false, announce = 0; // announce: id of the trip whose queries are being reported
 let drive = null, driveTimer = 0, open = null, checkTimer = 0, newest = 0, idleTimer = 0;
+let mapHash = null, graphAsset = null, settingUp = false;
 const jammed = new Set();
 const post = (type, body = {}, transfer = []) => postMessage({ type, ...body }, transfer);
 
 onmessage = ({ data: m }) => {
-  if (m.type === 'load') return load(m);
+  const fail = error => post('error', { message: error.message ?? String(error) });
+  if (m.type === 'load') return load(m).catch(fail);
+  if (m.type === 'partition' && !settingUp) return setup(m.kind ?? (m.balanced ? 'balanced' : 'grid')).catch(fail);
   if (!ready) return;
-  if (m.type === 'partition') return setup(m.balanced);
   // A burst of clicks queues several trips; only the newest is worth computing.
   if (m.type === 'trip') { stop(); newest = m.id; return setTimeout(() => m.id === newest && runTrip(m)); }
   if (m.type === 'slow') return slow(m);
@@ -48,7 +51,9 @@ async function load(m) {
         mapBytes = got;
       }
       mapFetchMs = performance.now() - started;
-      data = JSON.parse(await new Blob(chunks).text());
+      const raw = await new Blob(chunks).arrayBuffer();
+      mapHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)), v => v.toString(16).padStart(2, '0')).join('');
+      data = JSON.parse(new TextDecoder().decode(raw));
     }
   } catch { /* fall through to the synthetic city */ }
   if (!data) { data = syntheticCity(); cells = 64; }
@@ -56,7 +61,7 @@ async function load(m) {
   graph = build(data);
   const layers = [false, true].map(streetLayer);
   post('streets', { layers, bins: BINS }, layers.flatMap(l => [l.xy.buffer, l.start.buffer, l.items.buffer]));
-  await setup(m.balanced);
+  await setup(m.kind ?? (m.balanced === false ? 'grid' : 'balanced'));
 }
 
 // One street layer as flat arrays: segment endpoints, and for each bucket of a
@@ -83,17 +88,39 @@ function streetLayer(arterial) {
 
 // The partition is the server's choice and public. Switching it rebuilds the databases
 // from the current weights, so traffic carries over but the cost counters restart.
-async function setup(balanced) {
+async function setup(kind) {
+  if (!['balanced', 'grid', 'graph'].includes(kind)) throw new Error('Unknown partition');
+  settingUp = true;
+  try { await configure(kind); } finally { settingUp = false; }
+}
+
+async function configure(kind) {
   ready = false;
   stop();
   const started = performance.now();
-  post('progress', { stage: 'partition' });
-  part = partition(graph, cells, balanced);
+  post('progress', { stage: 'partition', kind });
+  let shapes = null;
+  if (kind === 'graph') {
+    if (!mapHash) throw new Error('Graph-aware cells need a prepared map. Choose balanced cells.');
+    if (!graphAsset) {
+      const response = await fetch(`cells_${file}.json`);
+      if (!response.ok) throw new Error('Graph-aware cells are unavailable. Rebuild the demo cell assets or choose balanced cells.');
+      const asset = await response.json();
+      if (asset.version !== 1 || asset.mapSha256 !== mapHash || asset.count !== cells || asset.assignment?.length !== graph.nodes.length
+        || asset.paths?.length !== cells || asset.anchors?.length !== cells || !Number.isInteger(asset.resolution) || asset.resolution < 1
+        || !asset.anchors.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+        || !asset.paths.every(p => typeof p === 'string' && p.startsWith('M') && p.endsWith('Z') && p.includes('L') && /^[MLZ0-9 .,-]+$/.test(p))) throw new Error('Graph-aware cells do not match this map. Rebuild the cell assets or choose balanced cells.');
+      graphAsset = asset;
+    }
+    part = assignedPartition(graph, graphAsset.assignment, cells);
+    shapes = { paths: graphAsset.paths, anchors: graphAsset.anchors, resolution: graphAsset.resolution, markerCount: graphAsset.markerCount ?? 0 };
+  } else part = partition(graph, cells, kind === 'balanced');
   const next = new Server(graph, part, { deferHint: true }), db = next.roads.db;
   // The hint depends only on the roads database, so a revisit can reuse the last one.
-  // Only the default (balanced) partition is kept: a uniform grid's hint is four times larger.
-  const slot = `${file}:balanced`, signature = `${db.rows}x${db.cols}x${db.n}:${db.seed}:${checksum(db.D)}`;
-  const cached = balanced ? await cacheGet(slot) : null;
+  // Balanced and graph-aware modes have separate cache slots. A grid hint is much larger.
+  const cacheable = kind !== 'grid';
+  const slot = `${file}:${kind}`, signature = `${db.rows}x${db.cols}x${db.n}:${db.seed}:${checksum(db.D)}`;
+  const cached = cacheable ? await cacheGet(slot) : null;
   let hintFrom = 'cache';
   if (cached?.signature === signature && cached.hint.length === db.rows * db.n) db.hint = cached.hint;
   else {
@@ -101,7 +128,7 @@ async function setup(balanced) {
     const ops = db.rows * db.cols * db.n;
     post('progress', { stage: 'hint', done: 0, ops });
     db.hint = await parallelHint(db, done => post('progress', { stage: 'hint', done, ops }));
-    if (balanced) cachePut(slot, { signature, hint: db.hint });
+    if (cacheable) cachePut(slot, { signature, hint: db.hint });
   }
   server = next;
   client = new Client(part, server.publicParams());
@@ -117,7 +144,8 @@ async function setup(balanced) {
   const rects = new Float32Array(part.cells.length * 4);
   part.cells.forEach((c, i) => rects.set(c.rect, 4 * i));
   post('ready', {
-    rects, balanced, count: part.cells.length, recordBytes: server.recordBytes, medianBytes: server.medianBytes,
+    rects, kind, shapes, graphAvailable: !!mapHash, partitionBytes: part.metadataBytes ?? cells * 16,
+    count: part.cells.length, recordBytes: server.recordBytes, medianBytes: server.medianBytes,
     trafficRecordBytes: server.trafficBytes, hintBytes: client.hintBytes, backboneBytes: client.backboneBytes,
     // Skipping PIR and downloading everything: the map in the backbone's record format
     // (12 B per intersection, 9 B per road), plus one traffic byte per road.

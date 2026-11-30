@@ -53,7 +53,8 @@
       <section>
         <h2 class="label"><span data-hw="">server's view</span><button class="info" data-info="server" aria-label="How to read this">i</button></h2>
         <div class="panel pad">
-          <div class="buttons"><button id="balanced">balanced cells</button><button id="grid">uniform grid</button></div>
+          <div class="buttons partition-controls"><button id="balanced">balanced cells</button><button id="grid">uniform grid</button><button id="graph">graph-aware</button></div>
+          <p id="partition-note" class="quiet"></p>
           <p id="db" class="quiet"></p>
           <div class="strips">
             <figure><figcaption>roads queries</figcaption><canvas id="q-roads" class="noise"></canvas></figure>
@@ -87,7 +88,7 @@
           <p><b>Threat model.</b> One honest-but-curious server holds the roads and the live traffic. It sees every query: its contents, its size, how many there are and when they arrive.</p>
           <p><b>Protocol.</b> K is a public constant, the slider above the map.</p>
           <ol>
-            <li><b data-hw="cardinal">Partition.</b> The map is cut into public cells. Each has a roads record and a traffic record (one byte per road), padded to a common size.</li>
+            <li><b data-hw="cardinal">Partition.</b> The map is cut into public cells: balanced rectangles, a uniform grid, or graph-aware cuts that follow the road network. Each has a roads record and a traffic record (one byte per road), padded to a common size.</li>
             <li><b data-hw="cardinal">Fetch privately.</b> The client fetches roads and traffic for K cells, those nearest each endpoint, by PIR <a href="#ref-1">[1</a>, <a href="#ref-6">6]</a>, which hides which records are read. Highways are public and downloaded whole.</li>
             <li><b data-hw="cardinal">Route locally.</b> Dijkstra on the client, over the K cells and the highways.</li>
             <li><b data-hw="cardinal">Update incrementally.</b> Every 30 s the client fetches the K traffic records again and reroutes. A jam changes a few traffic bytes; the server patches the PIR hint, a digest each client holds, instead of rebuilding it.</li>
@@ -131,7 +132,7 @@
     <dialog id="note"><button class="close" aria-label="Close">×</button><div></div></dialog>
     <template id="note-map"><p>The shaded cells are the K records this client fetched. They are outlined when picked and filled as answers arrive. The red route uses those cells plus the public highway backbone. The dashed line is the best route on the full map, computed only for scoring. Gold roads show traffic known to the simulated server; the private route learns it at its next scheduled check. A slowdown need not change the route if the detour is longer or unavailable in the fetched streets.</p></template>
     <template id="note-server"><p>Each row is one query. Each pixel shows only the top byte of a 32-bit SimplePIR query word; the server receives the full words. Noise-like appearance is an illustration, not a security test. The checkbox adds the requested cell index for teaching; that index is not sent. Traffic rows update at each open-route check.</p><p>During a drive, each column is one simulated 30-second check and each square is one of min(8, K) traffic queries. With the secret shown, real queries are red and dummies are pale. Every check also downloads public highway traffic.</p></template>
-    <template id="note-download"><p>The bars share one scale. “This trip” counts query uploads, answers, and public highway traffic since departure. “Once, up front” counts the two hints and backbone roads. “The whole map” is an uncompressed estimate in the wide binary record format plus one traffic byte per road. These protocol counts exclude the visual map, terrain, fonts, and broadcast hint patches; they are not browser network measurements or a compressed-download comparison.</p></template>
+    <template id="note-download"><p>The bars share one scale. “This trip” counts query uploads, answers, and public highway traffic since departure. “Once, up front” counts the two hints, backbone roads, and public cell metadata. Graph-aware metadata includes every intersection's position and cell label; rectangular modes publish cell rectangles. “The whole map” is an uncompressed estimate in the wide binary record format plus one traffic byte per road. These modeled counts exclude display contours, the visual map, terrain, fonts, and broadcast hint patches; they are not browser network measurements or a compressed-download comparison.</p></template>
     <template id="note-traffic"><p>The bars count records, not measured execution time. Incremental counts the affected traffic records submitted for rewriting. Full rebuild is a modeled baseline that processes every traffic record per update; it is not an implementation of Wu et al. or HPRoP. Neither bar includes the roads database, which stays unchanged. On a real deployment, identifying affected roads and re-encoding their cells adds work beyond patching the hint.</p></template>
 
     <footer class="credits">

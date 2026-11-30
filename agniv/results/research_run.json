@@ -1,0 +1,57 @@
+{
+  "createdUtc": "2026-11-19T09:13:49.239509+00:00",
+  "baseCommit": "4a7572af5068dfbc7829818391df020ad87676ed",
+  "node": "v20.20.0",
+  "system": "Linux",
+  "architecture": "x86_64",
+  "partition": {
+    "maps": [
+      "graph.json",
+      "bayarea.json"
+    ],
+    "cells": [
+      256,
+      1024
+    ],
+    "methods": [
+      "rectangular",
+      "projection",
+      "flow"
+    ],
+    "nodeCapFactor": 1.25,
+    "trips": 80,
+    "incidents": 12,
+    "incidentRadiusMeters": 300,
+    "seed": 351,
+    "relativeDistanceTolerance": 1e-09
+  },
+  "reporting": {
+    "domains": [
+      256,
+      4096,
+      241612
+    ],
+    "reportsPerScheme": [
+      16,
+      16,
+      3
+    ],
+    "privateSeeds": "CSPRNG; not deterministic",
+    "plaintextUtilityOnly": true,
+    "timings": "local elapsed time, illustrative small samples"
+  },
+  "mapSha256": {
+    "graph.json": "7158127021c3b0399a06113897c71047cbcc75d59f090cf85c728e428970c7f5",
+    "bayarea.json": "28e01adaf176f720ea68eb98db466d360e4d2fe57c2ec786a9412daa5959387f"
+  },
+  "reviewedFinalSourceSha256": {
+    "partitioning.js": "ee56d3dfa9363fa42026a49ce8d098856a60549e549814cc725539e6da1ea356",
+    "exact_overlay.js": "4311fb5085b676936a7104b72954d100c20d97a70ab1d6c3aa12f459be9cbb7c",
+    "partition_bench.js": "676e606d94b0af8cedea30b2c3020cb10e8c868d370f07b5620bb83dc5748389",
+    "private_reports.js": "4cf2d8b7c1a56de2d3c3c898b45de671b0970e907ae8ed5cb578e62333c1d226",
+    "reporting_demo.js": "136cca5ea3cb3602190cd9c0be69c253bceabbcf34d093e0588362b6fa941b8d",
+    "reporting_eval.js": "f5332ed121a626d23b5948a7189d0abe9310b069c5a53d6b58648e281889c4ed",
+    "partitioning.test.js": "c8ced6b20cfb28115df89d4d54236e10cb3221fe3dc134cddf5f4a02c59504ba",
+    "private_reports.test.js": "a92b4e776d785fcacd02f2a139117cf68b8f1cfa915aacaa236e0c105cfb6c26"
+  }
+}

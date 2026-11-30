@@ -10,19 +10,21 @@ const MAPS = {
 };
 const url = new URLSearchParams(location.search);
 const mapName = MAPS[url.get('map')] ? url.get('map') : 'bayarea', MAP = MAPS[mapName];
+const partitionKind = ['balanced', 'grid', 'graph'].includes(url.get('partition')) ? url.get('partition') : 'balanced';
 const $ = id => document.getElementById(id);
 const TICK_MS = 450; // matches engine.js: wall-clock time per simulated traffic period
 
 const state = {
-  o: null, d: null, K: Math.min(48, Math.max(2, +url.get('k') || MAP.K)), mode: 'route', balanced: true, reveal: false,
+  o: null, d: null, K: Math.min(48, Math.max(2, +url.get('k') || MAP.K)), mode: 'route', partition: partitionKind, failed: false, reveal: false,
   ready: false, status: 'loading the map…', db: null, cost: null, note: '',
   pending: 0, waiting: false, plan: null, trip: null, queries: [], start: 0, spent: 0, checks: 0, nextCheck: 0, drive: null, trafficPending: false,
 };
-let map = null, view = null, places = [], rects = null;
+let map = null, view = null, places = [], rects = null, shapes = null;
 
 const engine = new Worker('engine.js', { type: 'module' }), streets = new Worker('streets.js', { type: 'module' });
 engine.onmessage = ({ data: m }) => handlers[m.type]?.(m);
-engine.postMessage({ type: 'load', file: MAP.files[0], cells: MAP.cells, balanced: true });
+engine.postMessage({ type: 'load', file: MAP.files[0], cells: MAP.cells, kind: partitionKind });
+engine.onerror = event => handlers.error({ message: event.message || 'The map worker stopped. Reload to retry.' });
 const load = name => fetch(`../data/${name}.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
 const placesLoaded = load(MAP.files[1]).then(list => { places = list ?? []; });
 const terrainLoaded = load(MAP.files[2]);
@@ -118,7 +120,10 @@ function settle() {
   for (let c = 0; rects && c < rects.length; c += 4) {
     const x0 = rects[c], y0 = rects[c + 1], x1 = rects[c + 2], y1 = rects[c + 3];
     if ((x1 - x0) * pixels > 32 && x1 >= view[0] && x0 <= view[0] + view[2] && y1 >= view[1] && y0 <= view[1] + view[3])
-      numbers += `<g data-at="${x0} ${y0}" transform="translate(${x0} ${y0}) scale(${s})"><text class="cell-label" x="5" y="14" font-size="10">${c / 4}</text></g>`;
+      {
+        const [x, y] = shapes?.anchors[c / 4] ?? [x0, y0];
+        numbers += `<g data-at="${x} ${y}" transform="translate(${x} ${y}) scale(${s})"><text class="cell-label" x="5" y="14" font-size="10">${c / 4}</text></g>`;
+      }
   }
   $('numbers').innerHTML = numbers;
 }
@@ -131,6 +136,7 @@ const pin = (p, cls, r = 7) => (p ? `<g data-at="${p[0]} ${p[1]}"><circle class=
 function renderTrip() {
   const t = state.trip, cells = state.plan ?? t?.cells ?? [], got = state.waiting ? state.queries.filter(q => q.db === 'roads').length : cells.length;
   $('fetched').innerHTML = !rects ? '' : [...cells].map((c, i) =>
+    shapes ? `<path class="cell ${i < got ? 'is-fetched' : 'is-planned'}" d="${shapes.paths[c]}" transform="scale(${map.width / shapes.resolution} ${map.height / shapes.resolution})"/>` :
     `<rect class="cell ${i < got ? 'is-fetched' : 'is-planned'}" x="${rects[4 * c]}" y="${rects[4 * c + 1]}" width="${rects[4 * c + 2] - rects[4 * c]}" height="${rects[4 * c + 3] - rects[4 * c + 1]}"/>`).join('');
   $('best').setAttribute('d', line(t?.best));
   $('ride').setAttribute('d', line(state.drive?.path ?? t?.route));
@@ -187,7 +193,7 @@ function renderQueries() {
 function renderCost() {
   const db = state.db;
   if (!db) return;
-  const once = db.hintBytes + db.backboneBytes, all = db.wholeMapBytes, max = Math.max(once, all, state.spent);
+  const once = db.hintBytes + db.backboneBytes + db.partitionBytes, all = db.wholeMapBytes, max = Math.max(once, all, state.spent);
   for (const [key, bytes] of [['trip', state.spent], ['once', once], ['all', all]]) {
     $(`bar-${key}`).style.width = `${(100 * bytes) / max}%`;
     $(`num-${key}`).textContent = bytes ? size(bytes) : '–';
@@ -203,11 +209,18 @@ function renderSchedule() {
 setInterval(renderSchedule, 250);
 
 function renderServer() {
-  $('grid').classList.toggle('is-on', !state.balanced);
-  $('balanced').classList.toggle('is-on', state.balanced);
+  for (const id of ['balanced', 'grid', 'graph']) {
+    $(id).classList.toggle('is-on', state.partition === id);
+    $(id).setAttribute('aria-pressed', String(state.partition === id));
+    $(id).disabled = (!state.ready && !state.failed) || (id === 'graph' && state.db?.graphAvailable === false);
+  }
+  $('partition-note').textContent = state.partition === 'graph'
+    ? 'Graph-aware cuts follow road connections. Shading approximates nearest-intersection areas; tiny groups use markers. Larger records can increase the hint.'
+    : state.partition === 'balanced' ? 'Balanced rectangles hold roughly equal numbers of intersections.' : 'Equal-size squares can contain very different numbers of roads.';
   const db = state.db;
   $('db').textContent = !db ? '' : `${db.count.toLocaleString()} records, each padded to ${db.recordBytes.toLocaleString()} B (median ${db.medianBytes.toLocaleString()} B)`
-    + ` · hint ${db.hintFrom === 'cache' ? 'kept from the last visit' : `built in ${(db.buildMs / 1000).toFixed(1)} s`}`;
+    + ` · hint ${db.hintFrom === 'cache' ? 'kept from the last visit' : `built in ${(db.buildMs / 1000).toFixed(1)} s`}`
+    + (state.partition === 'graph' ? ` · public cell map ${size(db.partitionBytes)}` : '');
   const c = state.cost ?? { incremental: 0, rebuild: 0 }, max = Math.max(c.rebuild, 1);
   $('bar-inc').style.width = `${(100 * c.incremental) / max}%`;
   $('bar-full').style.width = `${(100 * c.rebuild) / max}%`;
@@ -244,7 +257,7 @@ function renderTicks() {
 const handlers = {
   progress(m) {
     state.status = m.stage === 'map' ? `loading the map · ${(m.got / 1e6).toFixed(1)}${m.total > m.got ? ` of ${(m.total / 1e6).toFixed(1)}` : ''} MB`
-      : m.stage === 'partition' ? 'cutting the map into cells…'
+      : m.stage === 'partition' ? (m.kind === 'graph' ? 'loading graph-aware cells…' : 'cutting the map into cells…')
       : `building the SimplePIR hint · ${Math.round(100 * m.done)}% of ${(m.ops / 1e9).toFixed(1)} billion multiply-adds`;
     $('progress').style.width = `${m.stage === 'map' ? 30 * (m.total ? Math.min(1, m.got / m.total) : .5) : m.stage === 'partition' ? 35 : 35 + 65 * m.done}%`;
     renderReadout();
@@ -274,14 +287,18 @@ const handlers = {
   },
   streets(m) { redraw(m, m.layers.flatMap(l => [l.xy.buffer, l.start.buffer, l.items.buffer])); },
   ready(m) {
-    Object.assign(state, { ready: true, db: m, balanced: m.balanced, queries: [], plan: null, trip: null, drive: null, spent: 0, trafficPending: false });
-    rects = m.rects;
+    Object.assign(state, { ready: true, failed: false, db: m, partition: m.kind, queries: [], plan: null, trip: null, drive: null, spent: 0, trafficPending: false });
+    rects = m.rects; shapes = m.shapes;
     $('progress').style.width = '0';
-    redraw({ type: 'cells', rects });
+    redraw({ type: 'cells', rects, shapes });
     renderTicks();
     renderServer();
     renderTrip();
     plan();
+  },
+  error(m) {
+    Object.assign(state, { ready: false, failed: true, waiting: false, status: m.message });
+    $('progress').style.width = '0'; renderServer(); renderReadout();
   },
   plan(m) {
     if (m.id !== state.pending) return;
@@ -395,6 +412,7 @@ function showEnds() {
     if (p) url.set(name, landmark ? landmark[0] : p.map(Math.round).join(',')); else url.delete(name);
   }
   if (state.K === MAP.K) url.delete('k'); else url.set('k', state.K);
+  if (state.partition === 'balanced') url.delete('partition'); else url.set('partition', state.partition);
   history.replaceState(null, '', `?${url}`);
 }
 
@@ -487,13 +505,14 @@ for (const [id, mode] of [['mode-route', 'route'], ['mode-report', 'traffic']])
 $('drive').addEventListener('click', () => plan(!(state.drive && !state.drive.arrived)));
 $('clear').addEventListener('click', () => engine.postMessage({ type: 'clear' }));
 
-for (const [id, balanced] of [['grid', false], ['balanced', true]])
+for (const id of ['grid', 'balanced', 'graph'])
   $(id).addEventListener('click', () => {
-    if (state.balanced === balanced || !state.ready) return;
-    Object.assign(state, { balanced, ready: false, db: null, note: '', cost: null, plan: null, trip: null, drive: null, queries: [], spent: 0 });
-    rects = null;
-    redraw({ type: 'cells', rects });
-    engine.postMessage({ type: 'partition', balanced });
+    if ((state.partition === id && !state.failed) || (!state.ready && !state.failed)) return;
+    Object.assign(state, { partition: id, failed: false, ready: false, waiting: false, pending: state.pending + 1, db: null, note: '', cost: null, plan: null, trip: null, drive: null, queries: [], spent: 0 });
+    rects = shapes = null;
+    showEnds();
+    redraw({ type: 'cells', rects, shapes });
+    engine.postMessage({ type: 'partition', kind: id });
     renderServer();
     renderTrip();
   });

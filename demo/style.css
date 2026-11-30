@@ -81,6 +81,8 @@ button.is-on { border-color: var(--warm); color: var(--ink); background: color-m
 button { border: 1px solid #c8cfc2; background: transparent; color: var(--quiet); font: 11px var(--mono); padding: 8px 12px; cursor: pointer; }
 button:hover { border-color: var(--route); color: var(--route); }
 .buttons { display: flex; gap: 8px; margin-bottom: 12px; }
+.partition-controls { flex-wrap: wrap; }
+button:disabled { opacity: .55; cursor: default; }
 .meter { display: grid; grid-template-columns: 104px 1fr 56px; align-items: center; gap: 8px; font: 11px var(--mono); color: var(--quiet); margin-bottom: 6px; }
 .meter div { height: 10px; background: #eceee8; }
 .meter i { display: block; height: 100%; width: 0; background: var(--route); transition: width .3s; }

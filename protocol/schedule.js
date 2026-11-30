@@ -50,7 +50,7 @@ export class Drive {
     const seen = new Set(), out = [];
     for (const n of this.path) {
       if (!this.nodes[n]) continue; // outside the fetched corridor (only the oracle goes there)
-      const c = this.client.part.cellAt(this.nodes[n]);
+      const c = this.client.part.cellForNode?.(n) ?? this.client.part.cellAt(this.nodes[n]);
       if (!seen.has(c)) { seen.add(c); out.push(c); }
     }
     return out;

@@ -57,3 +57,35 @@ slower than the same code on the M-series MacBooks used for `eval/results/`. The
 `usa_*` and `bayarea_*` results are from an Apple M4 (10 cores, 16 GB, Node 23). Byte counts
 do not depend on the machine, except gzipped sizes, which differ by up to 3% between the two
 (different Node and zlib builds).
+
+## New partition and reporting experiments
+
+See [`research-update.md`](research-update.md) for measured results, provenance, and
+security limitations. The standalone experiments remain here; graph-aware cells were
+subsequently integrated through `protocol/cells.js` and the demo. Workload
+choices are seeded; private-report keys use actual CSPRNG randomness.
+
+```bash
+node --test agniv/partitioning.test.js agniv/private_reports.test.js
+node agniv/partition_bench.js             # both maps; 256 and 1024 cells
+node agniv/reporting_eval.js              # real dense/DPF aggregation + separate utility model
+node agniv/reporting_demo.js              # private write -> PIR traffic refresh -> reroute/clear
+python3 agniv/plot_research.py            # needs matplotlib and numpy
+```
+
+Both benchmarks accept `--quick`; the partition benchmark also accepts `--maps=graph.json`
+and `--cells=256`. They overwrite only their new `partition_*` and `reporting_*` CSVs.
+`partitioning.js` implements bounded graph-aware cuts; `exact_overlay.js` checks distances
+but does not implement a private path-reconstruction protocol. `private_reports.js`
+implements an unaudited, two-server DPF and a dense sharing baseline, not Prio's validity
+proofs or differential privacy. CPU timings are observations from this laptop, not
+production throughput guarantees.
+
+Rebuild the demo's map-bound graph-aware assets with
+`node agniv/build_demo_partitions.js` (or `--map=graph` / `--map=bayarea`). Open
+`http://localhost:8000/demo/?partition=graph`; balanced remains the default. The demo
+still uses the arterial backbone, not the exact overlay or private reporting.
+
+Refresh the private PDF source with
+`python3 agniv/update_explainer.py /path/outside/repo/private-navigation-explainer.tex --demo`,
+then compile and visually inspect it. The explainer must stay outside the repository.

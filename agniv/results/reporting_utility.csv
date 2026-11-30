@@ -1,0 +1,9 @@
+workload,roads,reports,minCount,observedRoads,publishedRoads,coverage,retainedObservedShare,meanAbsoluteSpeedErrorKph
+plaintext_synthetic_utility_only,241612,10000,1,9241,9241,0.0382473,1,2.42727
+plaintext_synthetic_utility_only,241612,10000,3,9241,48,0.000198666,0.00519424,1.41493
+plaintext_synthetic_utility_only,241612,10000,5,9241,0,0,0,NaN
+plaintext_synthetic_utility_only,241612,10000,10,9241,0,0,0,NaN
+plaintext_synthetic_utility_only,241612,100000,1,53506,53506,0.221454,1,2.03049
+plaintext_synthetic_utility_only,241612,100000,3,53506,13044,0.0539874,0.243786,1.23255
+plaintext_synthetic_utility_only,241612,100000,5,53506,2603,0.0107735,0.0486487,1.01975
+plaintext_synthetic_utility_only,241612,100000,10,53506,4,0.0000165555,0.000074758,0.429545

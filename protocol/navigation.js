@@ -198,7 +198,7 @@ class Reader {
   }
 }
 
-// The client knows only public parameters: the cell rectangles, K, and the servers'
+// The client knows only public parameters: the partition metadata, K, and the servers'
 // published parameters and hints.
 export class Client {
   constructor(part, params) {
@@ -227,8 +227,9 @@ export class Client {
     if (policy === 'corridor') return this.corridor(o, d, this.N).slice(0, K);
     const share = policy === 'hybrid' ? K >> 2 : K >> 1;
     const byDistance = p => {
-      const dist = this.part.cells.map(c => rectDistance(c.rect, p));
-      return [...Array(this.N).keys()].sort((a, b) => dist[a] - dist[b]).slice(0, share);
+      const dist = this.part.pointDistances?.(p) ?? this.part.cells.map(c => rectDistance(c.rect, p));
+      const owner = this.part.pointDistances ? this.part.cellAt(p) : -1;
+      return [...Array(this.N).keys()].sort((a, b) => a === b ? 0 : a === owner ? -1 : b === owner ? 1 : dist[a] - dist[b]).slice(0, share);
     };
     const endpoints = [...new Set([...byDistance(o), ...byDistance(d)])];
     // Usually the two endpoint groups already fill K. Rank the corridor only when
@@ -241,7 +242,7 @@ export class Client {
   // both endpoints' cells. Long trips can leave gaps, which shows up as "no route".
   corridor(o, d, K) {
     const ends = [this.part.cellAt(o), this.part.cellAt(d)];
-    const distance = this.part.cells.map(c => segmentDistance(c.rect, o, d));
+    const distance = this.part.segmentDistances?.(o, d) ?? this.part.cells.map(c => segmentDistance(c.rect, o, d));
     const rest = [...Array(this.N).keys()].sort((a, b) => distance[a] - distance[b]);
     return [...new Set([...ends, ...rest])].slice(0, K);
   }

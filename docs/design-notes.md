@@ -24,7 +24,7 @@ The protocol's server-visible behavior is the same for every client and trip:
 
 | Step | Server sees | Fixed by |
 |---|---|---|
-| Setup | one download of public parameters: cell rectangles, SimplePIR seed and hint, the backbone | public, the same for everyone |
+| Setup | one download of public parameters: cell metadata, SimplePIR seed and hint, the backbone | public, the same for everyone |
 | Trip start | K SimplePIR roads queries + K SimplePIR traffic queries, plus the backbone traffic file | `Client.trip`, K public |
 | While driving | every T seconds: exactly K traffic queries + the backbone traffic file | `Drive.tick` (`schedule.js`); the demo uses `Client.refresh` on a fixed timer |
 | Traffic update | nothing from clients; SimplePIR hint patches are broadcast to all | `Store.update` |
@@ -32,6 +32,11 @@ The protocol's server-visible behavior is the same for every client and trip:
 Each query's bytes are a SimplePIR ciphertext (`cols` × u32), or with the optional XOR
 backend a uniformly random bit vector of length N. Each answer has a fixed size (records are padded to the
 largest; `codec.js`).
+
+Cell metadata is either rectangular bounds or, in graph-aware mode, public intersection
+positions and cell labels. The modeled binary metadata costs 4 + 10 × |V| bytes
+(a four-byte header plus ten bytes per intersection). Its sampled display contours
+are visualization assets and never determine which records the client queries.
 
 ## Privacy properties and why they hold
 
