@@ -4,7 +4,7 @@ Nov 30, 2026 · Agniv
 
 This guide walks through the 38 slides of the final deck in presenting order. For each slide it says what is on it, how to read it, what to say, and what you may be asked.
 
-For the ideas themselves, explained from the ground up with worked examples, see [concepts.md](concepts.md).
+For the ideas themselves, explained from the ground up with worked examples, see [concepts.md](concepts.md). For the story in seven sentences and every number you might quote, see [numbers.md](numbers.md).
 
 ## Deck order
 
