@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>private navigation · united states</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500&amp;family=JetBrains+Mono:wght@400&amp;display=swap" media="print" onload="this.media='all'">
+  <!-- Nothing is computed here. usa.js replays usa_replay.json, which agniv/build_usa_replay.js copies from the saved country-scale results. -->
+  <script type="module" src="usa.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <span class="wordmark">private navigation</span>
+      <span class="maps"><a href="index.html?map=bayarea">bay area</a><a href="index.html?map=stanford">stanford</a><a class="is-on" href="usa.html">united states</a></span>
+      <nav><a href="index.html#how">how it works</a><a href="index.html#results">results</a><a href="../CS_350S_Progress_Report.pdf">report ↗</a></nav>
+    </header>
+
+    <main class="layout">
+      <section>
+        <h2 class="label"><span>client · united states, recorded</span><button class="info" data-info="map" aria-label="How to read this">i</button></h2>
+        <div class="panel">
+          <div class="eyebrow wrap">
+            <span class="buttons" id="groups"></span>
+            <span title="K: cells fetched per trip">K <input id="k" type="range" min="0" max="13" value="5"> <b id="k-value">16</b></span>
+          </div>
+          <div class="eyebrow wrap">
+            <span class="buttons"><button id="next">another trip</button><button id="failed">a trip that fails</button><button id="play">play the drive</button></span>
+            <span id="count"></span>
+          </div>
+          <div class="map-wrap">
+            <canvas id="usa" role="img" aria-label="Start points of recorded trips across the United States. Click one to select its trip."></canvas>
+          </div>
+          <div class="bottom"><span id="readout">loading the recorded trips…</span></div>
+        </div>
+        <p class="legend">
+          <span><i class="key dot ok"></i>trip start, route found at this K</span>
+          <span><i class="key dot bad"></i>trip start, no route at this K</span>
+          <span><i class="key oracle"></i>the selected trip, start to end</span>
+        </p>
+      </section>
+
+      <section>
+        <h2 class="label"><span>server's view</span><button class="info" data-info="server" aria-label="How to read this">i</button></h2>
+        <div class="panel pad">
+          <div class="buttons partition-controls"><button id="simplepir">one server</button><button id="twoServer">two servers</button></div>
+          <p id="db" class="quiet"></p>
+          <div class="strips">
+            <figure><figcaption>roads queries</figcaption><canvas id="q-roads" class="blocks"></canvas></figure>
+            <figure><figcaption>traffic queries</figcaption><canvas id="q-traffic" class="blocks"></canvas></figure>
+          </div>
+          <p id="totals" class="quiet"></p>
+          <div id="driving">
+            <p class="quiet">while driving · one column every 30 s</p>
+            <canvas id="ticks"></canvas>
+          </div>
+          <p id="schedule" class="quiet"></p>
+        </div>
+
+        <h2 class="label"><span>download</span><button class="info" data-info="download" aria-label="How to read this">i</button></h2>
+        <div class="panel pad cost">
+          <div class="meter"><span>this trip</span><div><i id="bar-trip"></i></div><b id="num-trip">–</b></div>
+          <div class="meter"><span>all traffic instead</span><div><i id="bar-traffic" class="ink"></i></div><b id="num-traffic">–</b></div>
+          <div class="meter"><span>once, up front</span><div><i id="bar-once" class="full"></i></div><b id="num-once">–</b></div>
+          <div class="meter"><span>the whole map</span><div><i id="bar-all" class="ink"></i></div><b id="num-all">–</b></div>
+        </div>
+
+        <h2 class="label"><span>routes found</span><button class="info" data-info="coverage" aria-label="How to read this">i</button></h2>
+        <div class="panel pad cost">
+          <div class="buttons partition-controls"><button id="nearest">nearest cells</button><button id="access">access lists</button></div>
+          <div class="meter"><span>nearest cells</span><div><i id="bar-nearest"></i></div><b id="num-nearest">–</b></div>
+          <div class="meter"><span>access lists</span><div><i id="bar-access" class="full"></i></div><b id="num-access">–</b></div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="note"><button class="close" aria-label="Close">×</button><div></div></dialog>
+    <template id="note-map"><p>This page replays saved results. Nothing is computed here: the country's roads database is 810 MB and does not fit in a browser tab.</p><p>Each dot is where one recorded trip starts. It is red if K private cells plus the public highways held no route for that trip. Move K and watch the red dots clear. Click a dot to select its trip.</p><p>The line joins the trip's two ends. It is straight because the routes were not saved, only how long the best one takes.</p></template>
+    <template id="note-server"><p>Each square is one query. A trip starts with K roads queries and K traffic queries, then sends 8 traffic queries every 30 s until it arrives. The server sees the same squares for every trip; only how long they keep coming differs.</p><p>The sizes and server times are from real queries against the national databases on an Apple M4, 32 of 32 answered correctly. Two-server time counts both servers.</p><p>A trip with no route stops after its start. The server can see that.</p></template>
+    <template id="note-download"><p>The bars share one scale. “This trip” is the trip start plus every 30-second period: 8 traffic queries and the public highway traffic file, and with one server the hint patches every client must receive. “All traffic instead” is the same drive with no PIR, downloading all traffic each period.</p><p>Traffic is a synthetic national rush hour for the whole drive, which favours PIR. In quiet traffic the “all traffic” bar is about a fifth as long.</p><p>“Once, up front” is the hints and the highway file. Two servers need no hints.</p></template>
+    <template id="note-coverage"><p>The share of recorded trips in this length group that find a route at this K, for two public rules for choosing the K cells. “Nearest cells” takes the cells closest to each end. “Access lists” reads from a public table which cells lead to a highway.</p><p>The buttons choose which rule colours the map.</p></template>
+
+    <footer class="credits">
+      <span>CS 350S · Aliya Alsafa, Agniv Sarkar, Balaji Balachandran</span>
+      <span>Recorded results · road graph: TIGER/Line 2000 (9th DIMACS Challenge) · synthetic traffic</span>
+    </footer>
+  </div>
+</body>
+</html>

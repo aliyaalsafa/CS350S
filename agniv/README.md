@@ -45,6 +45,9 @@ bash agniv/usa/run.sh              # every experiment on the US map, about 40 mi
 bash agniv/usa/run.sh --check      # the same scripts on the Bay Area map, to read against eval/results/
 ```
 
+`build_usa_replay.js` copies the saved `usa_*` results into `demo/usa_replay.json`, which the
+demo's United States page (`demo/usa.html`) replays; it needs no map and runs in a second.
+
 `usa/atlas.js` holds a map in flat arrays with the protocol's partition and cell plan,
 and `usa/sim.js` drives on it; see experiment 11 in `evaluation.md`.
 

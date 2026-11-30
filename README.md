@@ -27,6 +27,11 @@ normal PIR protocol and public highway backbone. The sampled cell shapes are onl
 visualization; query planning uses public intersection membership. Its extra public
 metadata is included in the upfront-download bar.
 
+The **united states** link in the demo's header opens `demo/usa.html`. That page is a
+replay, not a simulation: the country does not fit in a browser tab, so it draws the
+trips, query sizes and server times that `agniv/usa/` measured and saved. Rebuild its
+data with `node agniv/build_usa_replay.js` after rerunning those experiments.
+
 Rebuild `demo/cells_graph.json` and `demo/cells_bayarea.json` after changing map data:
 
 ```bash

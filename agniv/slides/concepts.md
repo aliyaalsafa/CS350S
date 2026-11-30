@@ -163,6 +163,36 @@ So patching turns traffic updates into a broadcast of every change, at 10 bytes 
 
 **How this ties to splitting the databases (slide 9).** A jam changes a few bytes of the traffic database, so only the small traffic hint is patched. The streets database never changes, so its 19.7 MB hint is downloaded once and stays valid.
 
+### Following one changed byte through the system
+
+Say a road slows to 4× its normal time, and that road is entry 37 in the road list of cell 517.
+
+1. **The jam becomes a byte.** Traffic is one byte per road: 0 is normal speed and each step adds an eighth, so 4× is the byte 24. The server re-encodes cell 517's traffic record, and entry 37 goes from 0 to 24.
+2. **The server finds what changed.** It compares the new record with the old one, byte by byte. One byte differs, so it notes a triple: row 37, column 517, change +24. The traffic database is a grid with a column per cell and a row per road position.
+3. **The server fixes its own hint.** It adds 24 × (row 517 of the public matrix A) to hint row 37. That is 1,024 additions. No other row is touched.
+4. **The triple goes to everyone.** Ten bytes: (37, 517, +24). Every client gets the same triple, wherever it is driving.
+5. **Each phone fixes its copy of the hint.** It does the same addition to its own hint row 37. It already has A, so the triple is all it needs.
+6. **Nothing else happens yet.** The phone does not send a query because of the update. It waits for its next 30-second check, which was going to happen anyway.
+7. **The scheduled query picks it up.** If cell 517 is one of the cells ahead, the phone's query for it comes back with the new byte folded into answer row 37. The phone subtracts hint row 37 times its secret, rounds, and reads 24.
+8. **The route reacts.** The phone multiplies that road's travel time by 1 + 24/8 = 4 and re-runs Dijkstra from where the car is, over the streets it already holds.
+
+| Step | Who acts | What the server sees from the client |
+| --- | --- | --- |
+| 1 to 4 | server | nothing |
+| 5 and 6 | every client | nothing |
+| 7 | the driving client | the same 8 queries as every other period |
+| 8 | the driving client | nothing |
+
+**The patch is not how the phone learns about the jam.** It only keeps the phone's decoding table in step with the server's database. The phone learns the new byte from its own query in step 7.
+
+**A phone that skipped the patch gets garbage for byte 37 of every cell,** because hint row 37 mixes byte 37 of all cells. Its other bytes still decode correctly.
+
+**A road on a cell border is stored in two cells,** so one jam there produces two triples. If the road is a highway, the public highway traffic file changes too.
+
+**In our code** the phone collects any waiting triples at the start of its next scheduled check, so receiving them adds no visible message of its own.
+
+**With two-server PIR** steps 2 to 5 disappear. The server overwrites the byte and the next query returns it.
+
 ## 5. Cells, padding and K
 
 These three ideas are slides 11, 12 and 23. They all come from the rule in section 1: PIR hides which record you ask for, so anything else the server can observe must be the same for everyone.
