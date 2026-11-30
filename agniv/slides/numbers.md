@@ -160,6 +160,13 @@ Each row is a slip that someone who has read the results could catch.
 | "It costs $100 per million drives." | $8.50 compute plus $92 transfer at assumed list prices, for 30-minute drives. | Say "about", and say prices are assumed. |
 | "A trip start takes one second." | 1.0 s is modelled for an LTE link from measured compute time. Nothing crossed a real network. | "About a second, modelled." |
 
+**Two more, found in the 40-slide export.**
+
+- **"PIR's one-time download wins at about 16× this map."** That came from extrapolating the roads hint alone. Counting both hints and the highway file, SimplePIR and the map meet at about 6 million intersections: a quarter of the country, about 30× the Bay Area map. Below that the map is smaller; above it SimplePIR is. Two-server PIR is smaller than the map at every size.
+- **"Synthetic traffic derived from DOT data."** Nothing in the repository uses DOT data. Traffic is one placed jam per drive, or a rush-hour model with no real feed behind it.
+
+The slide-by-slide fixes are in [number-fixes.md](number-fixes.md).
+
 ## What was not measured
 
 Knowing these is what lets you answer "is that real?" without hesitating.
