@@ -1,0 +1,5 @@
+incidentRoads,incidentCells,patchBytes,patchServerMs,patchClientMs,patchedQueryCorrect,map,database,scheme,records,recordBytes,perColumn,rows,cols,dbBytes,hintBytes,hintBuildSec,hintThreads,queryBytes,answerBytes,clientQueryMs,serverAnswerMs,clientDecodeMs,clientPrepareMs,clientAskPreparedMs,queriesChecked,queriesCorrect,noiseMarginSd
+41,2,420,0.864583,0.26125,true,bayarea,traffic,simplepir,1024,359,1,359,1024,367616,1470464,0.0490372,8,4096,1436,0.864667,0.283833,0.281084,1.12854,0.010083,8,8,160.627
+NaN,NaN,NaN,NaN,NaN,NaN,bayarea,traffic,two_server,1024,359,1,359,1024,367616,0,0,0,256,718,0,0.158125,0,0,0,8,8,NaN
+NaN,NaN,NaN,NaN,NaN,NaN,bayarea,roads,simplepir,1024,4815,1,4815,1024,4930560,19722240,0.676623,8,4096,19260,0.863416,3.77463,3.78171,4.48158,0.005416,8,8,160.627
+NaN,NaN,NaN,NaN,NaN,NaN,bayarea,roads,two_server,1024,4815,1,4815,1024,4930560,0,0,0,256,9630,0,1.66587,0,0,0,8,8,NaN

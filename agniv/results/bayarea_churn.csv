@@ -1,0 +1,2 @@
+map,cells,periods,segments,corridors,incidents,slowedShare,changedMean,changedP90,deltaBytesMean,deltaBytesP90,vectorGzipMean,vectorGzipP90,arterialGzipMean,arterialGzipP90,patchBytesMean,patchBytesP90,vectorRaw,arterialRaw,trafficRecordBytes,twoServerQueryBytes,simplepirQueryBytes,simplepirTunedQueryBytes
+bayarea,1024,600,241612,60,150,0.12096,4021.53,5483,20107.6,27415,17199.5,17989,5652.12,5889,43708.7,59630,241612,32894,359,974,5532,4920

@@ -1,0 +1,4 @@
+map,regions,intersectionsPerRegion,cells,mapPackGzipBytes,backboneGzipBytes,trafficDbBytes,simplepirTrafficHintBytes,simplepirTrafficQueryBytes,twoServerTrafficQueryBytes,roadsDbBytes,simplepirRoadsHintBytes,simplepirRoadsQueryBytes,twoServerRoadsQueryBytes
+bayarea,1,201763,1024,2619742,390038,367616,2940928,4920,974,4930560,19722240,23356,9886
+bayarea,4,50440.8,256,654936,97509.5,91904,1470464,2460,782,1232640,19722240,20284,9694
+bayarea,16,12610.2,64,163734,24377.4,22976,1470464,1692,734,308160,19722240,19516,9646

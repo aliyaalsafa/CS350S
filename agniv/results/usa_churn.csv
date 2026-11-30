@@ -1,0 +1,2 @@
+map,cells,periods,segments,corridors,incidents,slowedShare,changedMean,changedP90,deltaBytesMean,deltaBytesP90,vectorGzipMean,vectorGzipP90,arterialGzipMean,arterialGzipP90,patchBytesMean,patchBytesP90,vectorRaw,arterialRaw,trafficRecordBytes,twoServerQueryBytes,simplepirQueryBytes,simplepirTunedQueryBytes
+usa,131072,600,29166672,4770,18108,0.0214157,106865,110561,534325,552805,585415,589340,124649,125678,1148170,1189050,29166672,2615135,397,33562,525876,57712

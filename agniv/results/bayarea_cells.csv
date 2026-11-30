@@ -1,0 +1,4 @@
+cells,intersectionsPerCell,roadsRecordBytes,roadsRecordMedian,trafficRecordBytes,trafficRecordMedian,roadsDbBytes,trafficDbBytes,roadsP,roadsHintBytes,roadsQueryBytes,roadsQueryBytesP1,trafficP,trafficHintBytes,trafficQueryBytes,trafficQueryBytesP1,twoServerRoadsQueryBytes,twoServerTrafficQueryBytes
+256,788.137,16710,15119,1270,975,4277760,325120,1,68444160,67864,67864,1,5201920,6104,6104,33484,2604
+1024,197.034,4815,4053,359,253,4930560,367616,1,19722240,23356,23356,2,2940928,4920,5532,9886,974
+4096,49.2585,1498,1150,105,68,6135808,430080,2,12271616,20176,22376,6,2580480,5252,16804,4020,1234

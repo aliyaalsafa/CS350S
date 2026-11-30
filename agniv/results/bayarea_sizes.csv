@@ -1,0 +1,5 @@
+file,rawBytes,gzipBytes,jammedSegments,segments
+map,4595672,2619742,2686,241612
+backboneRoads,663122,390038,2686,241612
+trafficVector,241612,2326,2686,241612
+backboneTraffic,32894,511,2686,241612

@@ -9,9 +9,9 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results')
-# Categorical slots 1-2 of the validated reference palette, in fixed order. The simple
+# Categorical slots 1-3 of the validated reference palette, in fixed order. The simple
 # baseline (no PIR) is always drawn in ink, dashed, so it reads as the reference line.
-BLUE, ORANGE = '#2a78d6', '#eb6834'
+BLUE, ORANGE, AQUA = '#2a78d6', '#eb6834', '#1baf7a'
 INK, MUTED, GRID = '#0b0b0b', '#52514e', '#e4e3df'
 plt.rcParams.update({
     'font.size': 9, 'axes.edgecolor': MUTED, 'axes.labelcolor': INK, 'xtick.color': MUTED, 'ytick.color': MUTED,
@@ -97,6 +97,40 @@ if rows:
         ax.set_xlabel('map size (× the Bay Area extract)')
     fig.subplots_adjust(wspace=.3)
     save(fig, 'fig_scale.png')
+
+# The United States. Share of trips the K-cell client can route, by trip length.
+series = [('usa_kneeded.csv', BLUE, '-o', 'United States, 1 to 40 km'), ('usa_kneeded_50-300km.csv', ORANGE, '-o', 'United States, 50 to 300 km'),
+          ('usa_kneeded_1000-4000km.csv', AQUA, '-o', 'United States, 1,000 to 4,000 km'), ('bayarea_kneeded.csv', INK, '--', 'Bay Area, 1 to 40 km')]
+loaded = [(load(f), c, m, l) for f, c, m, l in series]
+if all(rows for rows, *_ in loaded):
+    fig, ax = plt.subplots(figsize=(4.6, 3.1))
+    for rows, color, mark, label in loaded:
+        rows = [r for r in rows if r['K'] <= 128]
+        ax.plot([r['K'] for r in rows], [100 * r['nearestRouted'] for r in rows], mark, color=color, linewidth=1.6 if mark == '--' else 2, label=label)
+    ax.set_xscale('log', base=2)
+    ks = [2, 4, 8, 16, 32, 64, 128]
+    ax.set_xticks(ks); ax.set_xticklabels([str(k) for k in ks])
+    ax.set_ylim(0, 104)
+    ax.set_xlabel('K (private cells per trip)')
+    ax.set_ylabel('trips with a route (%)')
+    ax.legend(fontsize=7, loc='lower right')
+    save(fig, 'fig_usa_kneeded.png')
+
+# The United States. What a driving client downloads and uploads every 30 s, against the
+# size of the region it lets the server know it is in.
+regions, churn, bay = load('usa_regions.csv'), load('usa_churn.csv'), load('bayarea_churn.csv')
+if regions and churn and bay:
+    fig, ax = plt.subplots(figsize=(4.6, 3.1))
+    xs = [r['intersectionsPerRegion'] for r in regions]
+    ax.plot(xs, [churn[0]['vectorGzipMean'] * r['intersectionsPerRegion'] / regions[0]['intersectionsPerRegion'] / 1e3 for r in regions], '--', color=INK, linewidth=1.6, label="all of the region's traffic, no PIR")
+    ax.plot([bay[0]['segments'] / 241612 * 201763], [bay[0]['vectorGzipMean'] / 1e3], 's', color=INK, label='the same, Bay Area map (measured)')
+    ax.plot(xs, [8 * r['simplepirTrafficQueryBytes'] / 1e3 for r in regions], '-o', color=BLUE, label='8 private queries, SimplePIR')
+    ax.plot(xs, [8 * r['twoServerTrafficQueryBytes'] / 1e3 for r in regions], '-o', color=ORANGE, label='8 private queries, two servers')
+    ax.set_xscale('log'); ax.set_yscale('log')
+    ax.set_xlabel('intersections in the region the client names')
+    ax.set_ylabel('traffic per 30 s (kB)')
+    ax.legend(fontsize=7)
+    save(fig, 'fig_usa_regions.png')
 
 # The demo page before and after the work moved off the main thread.
 rows = load('pageperf.csv')

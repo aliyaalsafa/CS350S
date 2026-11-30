@@ -16,6 +16,7 @@ the setup, the method of each experiment, the figures, and the limits.
 | `e2e.js`, `scale.js` | Trip latency on a phone network; server cost; larger maps | `e2e*.csv`, `server_cost.csv`, `scale*.csv` |
 | `repeat.js` | What do a commuter's session lengths give away over many days? | `repeat*.csv` |
 | `pageperf.mjs` | How fast is the demo page? (headless Chrome) | `pageperf.csv` |
+| `usa/` | Do the results hold when the map is the whole United States? | `usa_*.csv`; `bayarea_*.csv` are the same scripts on the Bay Area map, as a check |
 
 **Promoted to `eval/` on 2026-11-29**, rerun there on the current protocol, with results
 in `eval/results/` and commands in the top-level README:
@@ -35,11 +36,24 @@ bash agniv/reproduce.sh            # everything still here except pageperf
 bash agniv/reproduce.sh --quick    # small samples; overwrites results/
 ```
 
+The United States runs are separate, because they need a 940 MB download and 16 GB of
+memory:
+
+```bash
+bash agniv/usa/fetch.sh            # once: the DIMACS road graph of the US, prepared into .cache/usa/
+bash agniv/usa/run.sh              # every experiment on the US map, about 40 minutes
+bash agniv/usa/run.sh --check      # the same scripts on the Bay Area map, to read against eval/results/
+```
+
+`usa/atlas.js` holds a map in flat arrays with the protocol's partition and cell plan,
+and `usa/sim.js` drives on it; see experiment 11 in `evaluation.md`.
+
 All scripts are Node 20+, no packages, seeded. `plot.py` draws the figures (matplotlib).
 `pageperf.mjs` needs `playwright-core` from any checkout and a local Chrome.
 
 The machine the numbers in `agniv/results/` come from is a 13th-gen Core i7-1360P laptop
 running in power-saver mode (about 1.3 GHz), so absolute compute times are 3 to 4 times
-slower than the same code on the M-series MacBooks used for `eval/results/`. Byte counts
+slower than the same code on the M-series MacBooks used for `eval/results/`. The
+`usa_*` and `bayarea_*` results are from an Apple M4 (10 cores, 16 GB, Node 23). Byte counts
 do not depend on the machine, except gzipped sizes, which differ by up to 3% between the two
 (different Node and zlib builds).

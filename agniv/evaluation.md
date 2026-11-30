@@ -44,7 +44,8 @@ argument (see `docs/design-notes.md`) beyond measuring one accepted leak (experi
   machine-independent. The experiments rerun in `eval/` used an Apple M4 and Node 23:
   their timings are about 5 times faster, and gzipped sizes differ by up to 3%.
 - **Not in the loop.** No real network (latency is modelled), no real traffic data
-  (incidents are synthetic), one map.
+  (incidents are synthetic). One map, except in experiment 11, which reruns the others on
+  the whole United States (Apple M4, 10 cores, 16 GB, Node 23).
 
 ## Experiments
 
@@ -179,10 +180,66 @@ to 5% longer or shorter than predicted; or only which of five padded session len
 Traffic is either redrawn every day or advanced one period a day. All of this favours
 the server, so the counts are upper bounds on what it learns under this traffic model.
 
+### 11. The whole United States (`usa/`)
+
+**Map.** The full-USA road graph of the 9th DIMACS Implementation Challenge (TIGER/Line
+2000, public domain): 23,947,347 intersections and 29,166,672 roads in the contiguous
+states, one connected piece, 119 times the Bay Area extract. `usa/prepare.js` puts it in
+the repo's map model. Coordinates go through an Albers equal-area projection to metres; a
+road is the straight line between its ends, which comes to 1.0007 times the length DIMACS
+lists. DIMACS has no road class, but its travel times were made from the lengths with one
+speed per TIGER category, so time over length takes four values (1.0, 1.25, 1.67, 2.5);
+the three faster ones are taken as the arterials, 9.0% of roads against 13.6% on the Bay
+Area map. The map is cut into 2^17 = 131,072 balanced cells of 183 intersections, the
+power of two nearest the Bay Area's 197.
+
+**Tools.** `protocol/graph.js` keeps one object per intersection and per road, which
+does not fit in memory at this size. `usa/atlas.js` is the same model, the same partition
+and `Client.plan` on flat arrays (1.5 GB for the country, shared between worker threads),
+with an exact A* router. `usa/sim.js` is `Drive.tick` and the clients of `eval/drives.js`
+and `eval/fullmap.js` on those arrays. It relies on one fact: a PIR answer is the record,
+so a client that fetched K cells holds exactly their roads plus the public arterials.
+
+**Check.** `bash agniv/usa/run.sh --check` runs every script on the Bay Area map. The
+cells, their road lists and route costs are identical to `protocol/graph.js`'s; the 263
+drives, the rush-hour table and the amortization table come out equal to the saved
+results in `eval/results/` to the digits printed; the K table differs by a few tenths of
+a point and the repeated-trips table within its spread, because those two scripts draw
+destinations differently (uniformly from the intersections at the wanted distance; drawing
+by rejection from the whole map does not work when the map is a country).
+
+**Experiments.** The same trips, seeds and rules as the Bay Area versions unless noted.
+- `sizes.js` (`eval/amortize.js`): files encoded as `protocol/codec.js` does and
+  gzipped; PIR messages from the schemes' exact sizes, with the SimplePIR layout tuned
+  per database; traffic files compressed in a quiet state and in the rush hour.
+- `pir.js`: both databases built with the repo's record formats, hints computed, cells
+  asked for with `protocol/simplepir.js` and `protocol/xorpir.js`, answers checked byte
+  for byte, each step timed (single-threaded JavaScript; the hint on 8 threads).
+- `churn.js` (`eval/churn.js`): 600 periods of the rush-hour model with the Bay Area's
+  number of corridors per arterial road and incidents per road.
+- `drives.js --kind=jam` (`eval/drives.js`) and `--kind=rush` (`eval/fullmap.js`).
+- `kneeded.js` (`eval/kneeded.js`): one origin in every 32nd to 256th cell, for trips
+  of 1 to 40, 50 to 300 and 1,000 to 4,000 km.
+- `repeat.js` (`repeat.js`): the search from the origin stops at the longest drive that
+  could still fit what the server saw that day.
+
+**Limits of this part.** The map is from 2000 and has no one-way streets, turn
+restrictions or road geometry between intersections. The arterial class is inferred. The
+rush hour keeps the Bay Area's density per road, which slows 2.1% of the country's roads
+against 12% of the Bay Area's, because most roads are rural. Trips are drawn from
+intersection pairs, so they concentrate where intersections do. Drives are simulated on
+the arrays, not sent through PIR. The exact overlay (experiment 6), the regions sweep
+(experiment 2; `sizes.js` gives a table by formula in its place) and the latency model
+(experiment 7) were not rerun, and the demo page still loads the Bay Area.
+
+![Share of trips with a route against K, by trip length](results/fig_usa_kneeded.png)
+
+![Traffic bytes per 30 s against the size of the region the client names](results/fig_usa_regions.png)
+
 ## Threats to validity
 
-- **One map, one metro.** Nothing here is measured at state or national scale; the
-  larger sizes are synthetic databases and an extrapolation.
+- **Two maps.** The Bay Area extract and, in experiment 11 only, the United States.
+  Everything else at larger sizes is a synthetic database or an extrapolation.
 - **Synthetic traffic.** Either one incident per drive placed on the route, or the
   rush-hour model, whose parameters are ours and not fitted to data. Real traffic is
   continuous and correlated, and real feeds carry a speed per direction.

@@ -2,7 +2,8 @@
 
 Short answers, each with the measurement behind it. Everything is on the Bay Area map
 (60 km square, 202k intersections, 242k road segments, 1,024 balanced cells) unless
-stated. The script or result file behind each number is named in brackets.
+stated; the section "The whole United States" reruns the main experiments on a map 119
+times larger. The script or result file behind each number is named in brackets.
 
 Seven experiments have since moved to `eval/`: `amortize`, `churn` with `traffic_model`,
 `traffic_rate`, `drives`, `fullmap`, `kneeded` and `params`. Their numbers below are
@@ -39,8 +40,13 @@ at metro scale, the problem is solved without PIR.**
 
 What still justifies PIR, in order of how well our design fits:
 
-- *Hiding the region too.* Then the database is a state or a country, which cannot be
-  downloaded or broadcast. This is where our evaluation should be, and is not.
+- *Hiding the region too.* Then the database is a state or a country. We have since run
+  that case on the whole United States (see "The whole United States" below), and it is
+  closer than this argument assumed. The country's road map is 296 MB gzipped and all of
+  its rush-hour traffic 585 kB per period; both can be downloaded. Two-server PIR needs a
+  tenth of that up front and two thirds of it per period. SimplePIR needs two thirds up
+  front and as much per period, before its hint patches. Either way the server scans the
+  country's traffic for every query.
 - *A provider that will not hand out its data.* Real traffic feeds are proprietary. If
   clients may not download them, private retrieval that also protects the database
   (symmetric PIR) is the only private option. `docs/design-notes.md` lists database
@@ -466,6 +472,11 @@ server's work grows with the size of the country times the number of drivers, wh
 the price of not naming a region. Naming one (the IP-level relaxation) cuts the scan by
 the number of regions and, as shown above, also removes most of the need for PIR.
 
+Measured since on the real road graph ("The whole United States" below): the traffic
+database is 52 MB, and one answer takes 39 ms on an M4 with SimplePIR or 20 ms per server
+with two servers. Eight queries per period are then 0.3 core-seconds, about 100 drivers
+per core in JavaScript.
+
 ### Can the public layer be exact?
 
 Yes, with an overlay in place of the arterial backbone. For each cell, publish
@@ -561,6 +572,181 @@ above does that.
 
 Routes are computed on the planned cells directly, not through PIR; `--check` compares
 120 cases with `Client.trip` and all agree. Access lists are not in `protocol/`.
+
+## The whole United States
+
+Everything above is on one 60 km square. The case left open for PIR was a region too
+large to download or broadcast, so the experiments were rerun on a country.
+[`agniv/usa/`; results in `agniv/results/usa_*.csv`; method in `evaluation.md`, experiment 11]
+
+**Map.** The road graph of the contiguous United States from the 9th DIMACS
+Implementation Challenge (TIGER/Line 2000): 23,947,347 intersections, 29,166,672 roads,
+8.6 million km, in one connected piece. That is 119 times the Bay Area extract. It is cut
+into 131,072 cells of 183 intersections (the Bay Area's hold 197). Arterials are the three
+faster TIGER road categories, 9.0% of roads (13.6% on the Bay Area map).
+
+**Tools.** The protocol code keeps one object per road, which does not fit in memory at
+this size. `usa/atlas.js` is the same map model, partition and cell plan on flat arrays
+(the country loads in a second, a commute routes in under a millisecond), and
+`usa/sim.js` drives on it.
+
+**Check.** Run on the Bay Area map, the new scripts reproduce the saved results: the same
+1,024 cells, the same 263 drives at 1.062× [1.048, 1.078], the same rush-hour and
+amortization tables to the digits printed. Traffic is synthetic here too, with the Bay
+Area's density per road. Timings are from an Apple M4.
+
+### Does the protocol still find routes when the map is a country?
+
+Yes, more often than on the Bay Area map, and for trips of any length. Share of trips with
+a route at K = 16, origins spread evenly over the cells [`usa/kneeded.js`]:
+
+| trips | routed, nearest cells | routed, access lists | within 5% of the best route |
+|---|---|---|---|
+| 1 to 40 km (4,096) | 97.2% [96.7, 97.7] | 99.4% | 84.1% |
+| 50 to 300 km (2,048) | 94.1% [93.1, 95.2] | 98.6% | 71.9% |
+| 1,000 to 4,000 km (512) | 91.4% [89.1, 93.8] | 97.7% | 83.2% |
+| Bay Area, 1 to 40 km (3,011) | 87.7% [86.5, 88.9] | 98.0% | 79.6% |
+
+A trip of any length has the same shape: K/2 cells at each end and the public arterials
+in between. The arterials are a national network (2.6 million roads, 98.6% of their
+intersections in one connected piece), so the middle of a 3,000 km trip costs no private
+cells. Failures are still at the ends: 0.7% of origins need more than 16 of their nearest
+cells to hold a road to an arterial at all, and the worst trip needs K = 256. Access
+lists (2.6 MB as a public table for the country) help as they did before.
+
+Driving [`usa/drives.js`]: 288 commutes of 4 to 25 km, each with one 400 m jam. The
+protocol's client takes 1.094× the all-knowing driver's time on average [1.069, 1.123]
+(median 1.002×), the client that never re-plans 1.220×, and 96.7% of drawn trips find a
+route. On the Bay Area map those were 1.062×, 1.226× and 87.7%. On 287 drives of 50 to
+300 km (about three hours) the protocol's client takes 1.042× [1.034, 1.050]. A client
+holding the whole map takes 1.000× on the same drives, so that 4% is what routing the
+middle of a trip over arterials costs.
+
+### What does it cost when the database is the country?
+
+| | Bay Area | United States |
+|---|---|---|
+| road map, gzipped | 2.6 MB | 296 MB |
+| arterial backbone, gzipped | 0.39 MB | 30 MB |
+| roads database / record | 4.9 MB / 4,815 B | 810 MB / 6,176 B |
+| traffic database / record | 0.37 MB / 359 B | 52 MB / 397 B |
+| SimplePIR hints, roads + traffic | 19.7 + 1.5 MB | 126.5 + 29.3 MB |
+| one roads query, SimplePIR / two servers | 23 kB / 9.9 kB | 228 kB / 45 kB |
+| one traffic query, SimplePIR / two servers | 5.5 kB / 1.0 kB | 58 kB / 34 kB |
+| server time per roads query, SimplePIR / two servers | 3.8 ms / 1.7 ms | 603 ms / 79 ms |
+| server time per traffic query, SimplePIR / two servers | 0.3 ms / 0.2 ms | 39 ms / 20 ms |
+
+[`usa/sizes.js`, `usa/pir.js`; two-server times are per server]
+
+- **These are real queries.** `usa/pir.js` builds both national databases with the
+  repo's record format, computes the hints (54 s on 8 threads for roads), asks for cells
+  with `protocol/simplepir.js` and `protocol/xorpir.js`, and checks the answers: 32 of 32
+  records come back exact, including after an incremental traffic update.
+- **The SimplePIR layout has to change.** The repo puts one record in each column, so a
+  query is 4 bytes per cell: 524 kB at this size. Stacking 18 traffic records per column
+  (5 for roads) makes the matrix square and the query 58 kB. The table uses that layout
+  for the United States. The noise margin stays wide (32 standard deviations at 26,215
+  columns).
+- **A trip start is heavy.** Sixteen roads and sixteen traffic queries are 4.6 MB with
+  SimplePIR and 10 core-seconds of server time, or 1.3 MB and 3 core-seconds with two
+  servers.
+- **Each driver costs the server a scan every query.** Eight traffic queries per period
+  are 0.3 core-seconds every 30 s, so one core serves about 100 drivers in JavaScript.
+
+### Is PIR now cheaper than downloading everything?
+
+Not by much, in either direction. What a driving client moves every 30 s, in a rush hour
+over the whole country (2.1% of roads slowed, 107,000 roads changing per period)
+[`usa/churn.js`, `usa/sizes.js`]:
+
+| | Bay Area | United States |
+|---|---|---|
+| all traffic, no PIR | 17 kB | 585 kB |
+| the protocol with two servers: 8 queries + arterial file | 13 kB | 393 kB |
+| the protocol with SimplePIR: 8 queries + arterial file | 50 kB | 586 kB |
+| SimplePIR hint patches, which every client must also receive | 44 kB | 1,148 kB |
+| whole map held, 2 queries + arterial file, two servers | 7.6 kB | 192 kB |
+
+- **Two-server PIR saves a fifth to a third of the bytes at either size; SimplePIR saves
+  none.** SimplePIR costs three times the plain download on the Bay Area map and the same
+  as it for the country, and three times as much again once its hint patches are
+  counted. In quiet traffic (0.3% of roads slowed) all the country's traffic is 115 kB
+  per period and every PIR design costs more.
+- **Why scale does not rescue PIR.** A two-server query is one bit per cell to each
+  server, so it grows with the map exactly as the broadcast does. SimplePIR's query grows
+  with the square root, which is why it catches up; its patches grow linearly.
+- **The public arterial file is a third of the protocol's bytes** (125 kB per period),
+  and it is the same file for a commute and a cross-country trip.
+- **Up front, PIR does win.** The country's road map is 296 MB gzipped. The two-server
+  protocol needs the 30 MB backbone and nothing else; SimplePIR needs 186 MB of hints and
+  backbone. Two-server PIR is ahead of download-everything on both counts in a rush
+  hour, and for the first 23 drives in quiet traffic.
+- **Naming a region is still the cheap way out.** Cut the country into 64 regions of
+  374,000 intersections, about two Bay Area extracts. A client that names its region
+  downloads a 4.6 MB map pack, and a private traffic query inside it is 1.3 kB with two
+  servers against 34 kB for the country: 26 times less to send, and the server scans
+  0.8 MB per query in place of 52 MB. [`usa_regions.csv`, by formula;
+  `results/fig_usa_regions.png`]
+
+What would move the answer: a two-server scheme whose query does not grow with the map
+(distributed point functions; a few hundred bytes), which would leave the arterial file
+as the whole cost, and fetching arterial traffic by region or privately. Neither is
+built.
+
+### Does "download the roads, PIR the traffic" hold up?
+
+Yes, with the caveat that the download is now 296 MB. In the national rush hour, 160
+commutes, travel time against the all-knowing driver [`usa/drives.js --kind=rush`]:
+
+| client | United States | Bay Area |
+|---|---|---|
+| no traffic at all | 1.081 [1.056, 1.108] | 1.253 |
+| arterial file only | 1.032 [1.018, 1.050] | 1.076 |
+| 2 private queries + arterial file | 1.003 [0.999, 1.008] | 1.005 |
+| 8 private queries + arterial file | 1.004 [1.001, 1.007] | 1.006 |
+| 2 private queries, no arterial file | 1.026 [1.015, 1.038] | 1.088 |
+| 4 private queries, no arterial file | 1.013 [1.005, 1.021] | 1.054 |
+
+Two private queries and the arterial file are again enough. The rush hour is milder for
+the average American commute than for the Bay Area one (the client told nothing loses 8%
+here and 25% there), because the model spreads incidents per road and most roads are
+quiet.
+
+### Does a larger map hide the length of a drive?
+
+No. With the origin known, the destinations that fit a drive are a ring around the
+origin, and the ring is the same size whatever the map around it. 200 commutes of 4 to
+25 km with origins anywhere in the country; median destinations still possible, of
+23.9 million [`usa/repeat.js`]:
+
+| the server observes | traffic | 1 day | 5 days | 30 days |
+|---|---|---|---|---|
+| exact drive length | new each day | 268 | 14 | 1 |
+| | mostly the same | 292 | 152 | 17 |
+| length, off by up to 5% | new each day | 1,325 | 157 | 8 |
+| | mostly the same | 1,298 | 446 | 61 |
+| session padded to five lengths | new each day | 8,119 | 5,053 | 3,524 |
+| | mostly the same | 7,802 | 7,241 | 5,896 |
+
+- **One trip in no traffic leaves 284 intersections** (2,117 on the Bay Area map). That
+  is 16.4 of the 24.5 bits that name an intersection here. The count is lower because
+  the typical American origin is somewhere sparser than the Bay Area.
+- **A month of the same commute still names the destination** if each day's traffic is
+  new: one candidate at the median, and all candidates within 1 km for 87% of commuters.
+- **Days add less here**, and padding holds better (3,524 to 5,896 left after a month,
+  against 380 to 15,051 on the Bay Area map), because this rush hour changes few roads
+  near any one commute. The least lucky tenth of commuters are still down to 18 to 483.
+  This is a property of the traffic model and not of the map's size.
+
+The same assumptions favour the server as before: exact origin, traffic frozen for the
+drive, fastest route.
+
+### What was not rerun
+
+The exact overlay, the regions sweep (the table above is by formula) and the latency
+model; the demo page still loads the Bay Area. The United States map is from 2000, has no
+one-way streets or turn restrictions, and its arterial class is inferred from speed
+categories.
 
 ## The demo
 

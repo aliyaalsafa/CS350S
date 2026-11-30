@@ -1,0 +1,5 @@
+incidentRoads,incidentCells,patchBytes,patchServerMs,patchClientMs,patchedQueryCorrect,map,database,scheme,records,recordBytes,perColumn,rows,cols,dbBytes,hintBytes,hintBuildSec,hintThreads,queryBytes,answerBytes,clientQueryMs,serverAnswerMs,clientDecodeMs,clientPrepareMs,clientAskPreparedMs,queriesChecked,queriesCorrect,noiseMarginSd
+49,1,490,0.95225,0.284959,true,usa,traffic,simplepir,131072,397,18,7146,7282,52037172,29270016,0.176117,8,29128,28584,5.91987,38.7608,0.309667,11.3965,0.022417,8,8,60.2344
+NaN,NaN,NaN,NaN,NaN,NaN,usa,traffic,two_server,131072,397,1,397,131072,52035584,0,0,0,32768,794,0,20.2462,0,0,0,8,8,NaN
+NaN,NaN,NaN,NaN,NaN,NaN,usa,roads,simplepir,131072,6176,5,30880,26215,809519200,126484480,54.0906,8,104860,123520,15.4803,602.692,4.75192,39.4226,0.008542,8,8,31.7464
+NaN,NaN,NaN,NaN,NaN,NaN,usa,roads,two_server,131072,6176,1,6176,131072,809500672,0,0,0,32768,12352,0,79.0535,0,0,0,8,8,NaN
