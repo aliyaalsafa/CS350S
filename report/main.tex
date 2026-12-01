@@ -1,0 +1,504 @@
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\IfFileExists{usenix-2020-09.sty}{\usepackage{usenix-2020-09}}{\usepackage{usenix-shim}}
+\usepackage{graphicx,booktabs,amsmath,url,microtype}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figs/}{../eval/results/}{../agniv/results/}}
+\newcommand{\K}{K}
+
+\title{Private Navigation with Live Traffic: A Design, and When PIR Pays Off}
+\author{
+{\rm Aliya Alsafa}\\ Stanford University
+\and
+{\rm Agniv Sarkar}\\ Stanford University
+\and
+{\rm Balaji Balachandran}\\ Stanford University
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\subsection*{Abstract}
+A navigation request reveals where a user starts, where they are going, and where they
+are along the way. We build a navigation system in which the map provider learns none of
+this beyond fixed public parameters, while still serving live traffic. The client
+fetches a fixed number of map cells with private information retrieval (PIR), downloads
+a public file of highway traffic, and computes its route locally. Its key design choice
+is to keep static road geometry and volatile traffic in separate PIR databases, so a
+traffic incident is a small patch to one SimplePIR hint instead of a rebuild:
+0.75\,ms against 8.6\,s in our benchmark. On a 242,000-road Bay Area map, 16 private
+cells route 87.8\% of trips (98.4\% with a public access table), and checking traffic
+every 30\,s keeps the median drive within 1\% of an all-knowing driver. Our evaluation
+also measures when PIR is worth its cost. For one metro area it is not: the whole map is
+2.6\,MB compressed against our 21.6\,MB setup. For the whole United States it is:
+two-server PIR needs 30\,MB up front against a 296\,MB map. Finally, we show that a fixed
+query schedule still leaks the length of a drive, which over a month of commutes can
+identify the destination. Code: \url{https://github.com/aliyaalsafa/CS350S}.
+
+\section{Introduction}
+
+Navigation is one of the most common location-based services and one of the most
+revealing. To answer ``how do I get there?'', the provider must learn the origin and
+the destination, and while the user drives the app keeps reporting their position.
+Encrypting the connection does not help, because the provider itself must read the
+query. Over time these queries expose home and work locations, routines, and sensitive
+visits. Location traces are highly identifying: four points single out 95\% of
+individuals in a mobility dataset~\cite{montjoye}, and a home/work pair alone is often
+unique~\cite{golle}.
+
+Private information retrieval (PIR)~\cite{cgks} lets a client read a record from a
+server's database without the server learning which record. Prior private navigation
+systems use it to fetch precomputed routing data~\cite{wu,hprop}. Navigation, however,
+depends on live traffic, which changes the data minute to minute, and preprocessing that
+makes PIR fast must be redone or updated when the data changes.
+
+We start from three observations about road data: the road network itself is large but
+nearly static; traffic is small and changes constantly; and a few roads (highways and
+arterials) carry most of the traffic that matters. Our system, described in
+Section~\ref{sec:design}, cuts the map into cells and keeps each cell's road geometry and
+its traffic in two separate PIR databases. A client fetches a fixed number \K{} of cells
+from both, downloads a public highway backbone with its traffic, routes locally, and
+refreshes traffic on a fixed schedule. Because SimplePIR's preprocessing is linear in
+the database~\cite{simplepir}, a traffic change becomes a small patch to the traffic
+hint, and the roads hint is never touched.
+
+\paragraph{Contributions.}
+\begin{itemize}\setlength\itemsep{0pt}
+\item A private navigation protocol that separates static geometry from one-byte-per-road
+traffic, with incremental SimplePIR hint patches, a fixed public query budget, and a
+public arterial backbone for long trips (Sections~\ref{sec:design}--\ref{sec:security}).
+\item An implementation in dependency-free JavaScript with SimplePIR and two-server PIR,
+43 protocol tests, and a browser demo that runs the real protocol on a Bay Area map.
+\item An evaluation on real OpenStreetMap roads for the Bay Area and the contiguous
+United States, covering update cost, route coverage and quality, live traffic, and cost
+(Section~\ref{sec:eval}). It includes the baseline that decides whether PIR is needed at
+all, downloading the map, and finds that PIR pays off at country scale but not at metro
+scale.
+\item Measurements of what a fixed query schedule still leaks: drive length narrows the
+destination, and repeated commutes can identify it (Section~\ref{sec:leak}).
+\end{itemize}
+
+We do not claim the first private navigation system that supports updates: prior systems
+also discuss updating their routing data~\cite{wu,hprop}. Our contribution is the
+geometry/traffic split, its update cost, and a measured account of when this kind of
+system is worth building.
+
+\section{Background and Related Work}
+\label{sec:related}
+
+\paragraph{PIR.} In two-server PIR~\cite{cgks} a client reading record $i$ sends a random
+bit vector $r$ to one server and $r \oplus e_i$ to the other; each returns the XOR of the
+records its vector selects, and the XOR of the two answers is record $i$. Each server
+alone sees a uniformly random vector, so privacy is information-theoretic, but only if
+the servers do not collude. There is no preprocessing, so updates are free.
+SimplePIR~\cite{simplepir} needs one server. The database is a matrix $D$; the server
+publishes a hint $H = D\cdot A$ for a public random matrix $A$. To read column $j$, the
+client sends $A s + e + \Delta u_j$ for a secret $s$ and small noise $e$, which looks
+uniform under the learning-with-errors (LWE) assumption~\cite{regev}. The server returns
+$D$ times the query, and the client subtracts $H s$ and rounds. The cost is the one-time
+hint download. Without preprocessing, a PIR server must touch the whole database on
+every query~\cite{bim}. Incremental offline/online PIR~\cite{incpir} updates a client's
+preprocessing at a cost proportional to the changed records; our hint patches
+(Section~\ref{sec:updates}) give a similar property for our workload but are a different
+and simpler construction, and unlike theirs they reveal the update to every client.
+Distributional PIR~\cite{dpir} is faster when some records are far more popular than
+others: popular records go in a small side database, and each query picks one database
+independently of its target. Our public highway backbone is the extreme case of the same
+idea, where the popular part is sent to everyone; we did not implement distributional
+PIR.
+
+\paragraph{Private navigation.} Wu et al.~\cite{wu} compute private shortest paths by
+compressing next-hop routing matrices and combining PIR with garbled circuits, which
+protects both the client's query and the provider's data. They support routing updates,
+but recomputing a city's routing matrices takes minutes. HPRoP~\cite{hprop} partitions
+the road network hierarchically, precomputes routes within and between partitions, and
+has the client fetch partial routes with SealPIR~\cite{sealpir}; it recomputes affected
+partitions when traffic changes. Our cells and public backbone follow HPRoP's
+coarse-public, fine-private structure, but we fetch raw subgraphs and route on the
+client, so a traffic change needs no route precomputation at all. Other work supports
+similar-query reuse in vehicular networks~\cite{li} or releases shortest paths with
+differential privacy when edge weights are sensitive~\cite{sealfon}; both assume
+different trust models.
+
+\paragraph{Location privacy without cryptography.} Spatial and temporal
+cloaking~\cite{gruteser} hides the user's identity among others in a region, but a
+repeated trip is itself an identifier~\cite{montjoye,golle}. Anonymity networks such as
+Tor~\cite{tor} or Oblivious HTTP relays~\cite{ohttp} hide the network address and are
+complementary to PIR, which hides the query's content.
+
+\paragraph{Subgraph embeddings.} Our proposal planned to store each subgraph as one
+reconstructible vector~\cite{subgraph} and retrieve it privately. We built and
+benchmarked this and report it as a negative result (Section~\ref{sec:embed}).
+
+\section{Threat Model and Goals}
+\label{sec:goals}
+
+The map provider is \emph{honest but curious}: it holds the road network and live
+traffic, answers queries correctly, and tries to learn as much as it can about clients.
+It sees each query's content, size, and timing, and the client's network address. By
+default both of our databases use single-server SimplePIR, so this one provider is the
+whole threat model; the optional two-server backend additionally assumes the two
+servers do not collude. Our goals, from the proposal:
+\begin{itemize}\setlength\itemsep{0pt}
+\item \textbf{Query privacy:} the server learns nothing about the origin, destination,
+or route; its view is independent of the trip except for fixed public parameters.
+\item \textbf{Update privacy:} receiving traffic or rerouting reveals nothing about which
+part of the map the client cares about.
+\item \textbf{Freshness and correctness:} routes reflect traffic at most a bounded time
+old, with length close to the true shortest path.
+\end{itemize}
+Following our progress report, we also consider a relaxed goal: hide everything finer
+than what the network address already reveals, roughly the user's region. Hiding the
+address itself is out of scope; a client can add Tor or an OHTTP relay. Protecting the
+provider's data (symmetric PIR) and malicious servers were stretch goals and are not
+covered.
+
+\section{Design}
+\label{sec:design}
+
+\subsection{Cells and records}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.42\columnwidth]{kd-cells.png}
+\caption{Balanced cells: each cut falls at the median intersection, so dense areas get
+small cells and every record holds about the same amount of road.}
+\label{fig:kd}
+\end{figure}
+The server partitions the road graph into $N$ cells by recursive median cuts (a
+balanced k-d split, Figure~\ref{fig:kd}), alternating axes, so every cell holds about
+the same number of intersections. Each cell yields two records. Its \emph{roads record} lists the cell's
+intersections (ID and coordinates) and road segments (endpoints and an arterial flag); a
+segment that crosses a border is stored in both cells, so fetched cells join up. Its
+\emph{traffic record} holds one byte per segment in the same order, a slowdown code $c$
+meaning the segment is $1 + c/8$ times slower than free flow. PIR requires equal-sized
+records, so each database pads to its largest record. Balanced cells keep that padding
+small: on the Bay Area map at 1,024 cells, the database is 1.19$\times$ its contents,
+against 4.83$\times$ for a uniform grid, whose densest downtown square sets every
+record's size. The partition is public.
+
+\paragraph{Public backbone.} All motorway, trunk, and primary roads form a public
+backbone that every client downloads whole, with a public file of their current
+traffic. Because everyone downloads the same files, fetching them reveals nothing. The
+backbone carries the middle of long trips, so private cells are needed only near the
+ends.
+
+\subsection{Choosing and fetching cells}
+\K{} is a public constant (16 on the Bay Area map). Given its origin and destination,
+the client picks the $\K/2$ cells nearest each endpoint, topping up from cells nearest
+the straight line between them when the two groups overlap. The rule uses only public
+data and the client's own trip and runs on the client. For each chosen cell the client
+makes one SimplePIR query to the roads database and one to the traffic database, with a
+fresh secret per query. The roads database has one column per cell and one row per byte
+of a record, so on the Bay Area map a query is 4\,KB and an answer 19\,KB. We use
+SimplePIR's parameters ($n=1024$, $q=2^{32}$, $\sigma=6.4$, one byte per entry). At our
+database sizes the noise stays 160 standard deviations inside the decoding margin, and
+none of 400 test queries decoded a wrong byte.
+
+\subsection{Routing and the traffic schedule}
+The client merges the fetched cells and the backbone into one graph, weights each
+segment by its length (shorter for arterials) times its traffic factor, snaps the
+endpoints to the nearest fetched intersections, and runs Dijkstra's algorithm. If the
+fetched graph holds no route, the client reports failure; it never fetches more cells,
+because a larger fetch would reveal a long trip. While driving, the client keeps the
+roads it fetched and every $T = 30$\,s sends exactly $\min(8,\K)$ traffic queries, for
+the cells its remaining route enters next and padded with dummy queries for random
+cells, plus the backbone traffic file. It then reroutes locally. The schedule runs
+whether or not traffic changed, and a traffic update never triggers a query.
+
+\subsection{Incremental updates}
+\label{sec:updates}
+Because roads and traffic are separate, an incident changes only bytes of the traffic
+database. SimplePIR's hint is linear in the database: changing entry $D[r][c]$ by
+$\delta$ changes only row $r$ of $H$, by $\delta\cdot A[c]$. The server patches its hint
+in $O(n)$ per changed byte and broadcasts $(r, c, \delta)$ triples, 10 bytes each, which
+every client applies to its own copy. A test checks that the patched hint equals a full
+recomputation exactly. With the two-server backend an update is a memory write.
+
+\subsection{Implementation}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{demo.png}
+\caption{The demo on the Bay Area map, Stanford to SF General Hospital, \K=16. Left: the
+route computed on the client over the 16 fetched cells (shaded) and the public highways.
+Right: the server's view, one noise-like row per roads and traffic query.}
+\label{fig:demo}
+\end{figure}
+The protocol is 1,100 lines of JavaScript with no dependencies: SimplePIR with hint
+patching, two-server XOR PIR, the record codec, the client and server, and the traffic
+schedule. Secrets and noise come from the platform's cryptographically secure generator.
+Maps are built from OpenStreetMap~\cite{osm}: a 30\,km Stanford map and a 60\,km Bay Area
+map (San Francisco to San Jose, 201,763 intersections, 241,612 segments). A browser demo
+(\url{https://agniv.me/cs350s/demo/}, Figure~\ref{fig:demo}) runs the real server and client in Web Workers on
+the Bay Area map: it builds the 19.7\,MB roads hint in parallel (3.8\,s on a cold visit,
+1.5\,s when cached), shows the server's view of each query, and lets the user report
+slowdowns and watch the client reroute at its next scheduled check. A second page replays
+the saved results of our country-scale runs.
+
+\section{Security Analysis}
+\label{sec:security}
+
+\paragraph{Query privacy.} Each SimplePIR query is LWE-masked and each two-server query
+is uniformly random to either server, so a query's content reveals nothing about which
+cell it asks for. Which cells are chosen is decided on the client by a fixed public rule
+and is never sent. The number of queries is fixed: every trip issues exactly \K{} roads
+and \K{} traffic queries, and a test checks that the server's log has the same shape for
+different trips. Answers have fixed size because records are padded. Without the fixed
+\K{}, the query count alone would reveal 2.8 bits about a trip. Server work does not
+depend on the query, since every answer touches the whole database.
+
+\paragraph{Update privacy.} While driving, the query count and timing are fixed by the
+schedule, and rerouting uses only already-fetched roads. Hint patches are broadcast to
+every client, so receiving one is not a choice. An earlier version of our demo rerouted
+the moment a slowdown was reported; each query was still private, but the timing would
+have linked the client to the area that just changed. The client now learns of changes
+only at its next scheduled check, which looks like every other check.
+
+\paragraph{Freshness and correctness.} A change on the backbone or in the cells ahead
+is seen at the next check, within $T$ plus query time. Routes are exact shortest paths
+over the fetched subgraph; Section~\ref{sec:coverage} measures how close that is to the
+true shortest path.
+
+\paragraph{Accepted and measured leakage.} The server sees the public parameters, the
+network address, and when a client starts and stops querying. Start time and duration
+turn out to be the largest leak we measured (Section~\ref{sec:leak}). A trip with no
+route also stops querying at its start, so the server learns that it failed; failures
+cluster in the hills, so this also hints at where. A dummy session would hide it.
+
+\paragraph{Not protected, and prototype caveats.} The hint and broadcast patches give
+clients the provider's map and traffic data, so we treat those as public; symmetric PIR
+would be needed otherwise. With the two-server backend, colluding servers learn which
+traffic cells were read. Our SimplePIR matches the published parameters but expands $A$
+with a non-cryptographic generator (xoshiro128**) and samples rounded rather than
+discrete Gaussian noise; the published security proof does not automatically cover these
+deviations, and the code has not been audited.
+
+\section{Evaluation}
+\label{sec:eval}
+
+All results run through the protocol code on real OpenStreetMap graphs. Traffic is
+synthetic: either one placed incident (a 400\,m, 8$\times$ slowdown on the planned route,
+two periods after departure) or a rush-hour model with 12\% of roads slowed and 4,000
+roads changing per 30\,s period. The reference is an all-knowing driver that routes on
+the full graph with full traffic. Roads are two-way with no turn costs. Nothing is sent
+over a real network; network times are modeled from measured computation and exact
+message sizes. Most timings are from Apple M-series machines; the end-to-end cost and
+map-scaling runs used a laptop in power-saver mode, where computation is 3--4$\times$
+slower. Byte counts are exact.
+
+\subsection{Update cost}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{fig_update_cost.png}
+\caption{Server update time against incident radius, Stanford map, 1,024 cells. The full
+rebuild recomputes the hint of a single database holding roads and traffic together.}
+\label{fig:update}
+\end{figure}
+
+On a test database of 16,384 records of 512\,B, patching the hint after one record
+changes takes 0.75\,ms against 8,586\,ms for a rebuild, 11,394$\times$ faster, with a
+5.1\,kB broadcast. The speedup grows with the database (188$\times$ at 256 records),
+because the patch cost depends only on the bytes changed. Figure~\ref{fig:update} shows
+incidents on the Stanford map: a 300\,m incident changes 52 segments in 4 cells, a
+0.13\,ms patch and a 610\,B broadcast, against 846\,ms to rebuild a combined
+roads-and-traffic hint. This baseline combines two improvements, the split and the
+patching, and is our model, not a reproduction of prior systems. The patches have a
+cost: every client must receive every patch, about 2.2$\times$ the size of broadcasting
+the changed bytes themselves, so SimplePIR traffic with patches is in effect a
+broadcast of all traffic changes.
+
+\subsection{Finding routes}
+\label{sec:coverage}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{rccc}
+\toprule
+ & \multicolumn{2}{c}{trips routed} & best route \\
+\K & nearest cells & access lists & (nearest) \\
+\midrule
+8 & 73.3\% & 86.2\% & 34.4\% \\
+16 & 87.8\% & 98.4\% & 46.8\% \\
+24 & 93.1\% & 99.9\% & 56.5\% \\
+48 & 97.1\% & 100\% & 67.7\% \\
+96 & 100\% & 100\% & 75.8\% \\
+\bottomrule
+\end{tabular}
+\caption{Bay Area, 1,024 cells, 3,025 trips of 1--40\,km with origins in every cell.
+At \K=16 the 95\% interval is [86.6, 89.0]\% for nearest cells and 79.3\% of trips are
+within 5\% of the best route.}
+\label{tab:k}
+\end{table}
+
+Table~\ref{tab:k} shows how many cells a trip needs. With the backbone, 16 cells route
+87.8\% of Bay Area trips, and 79.3\% are within 5\% of the best route. The backbone is
+what makes a fixed \K{} work: on the Stanford map at 256 cells and \K=8, it raises the
+share of trips routed from 35.5\% to 73.1\%. Failures are trips that start or end in the
+hills, where an origin may need up to 48 cells to reach an arterial. A public
+\emph{access list} for each cell, the cells its roads pass through on the way to the
+nearest arterial (11\,kB in total), raises coverage at \K=16 to 98.4\% with the same
+server view; the worst origin then needs 15 cells instead of 48. Access lists were
+evaluated on the map but are not yet in the protocol code. They do not improve route
+quality; an exact public overlay in the style of customizable route planning~\cite{crp}
+does (all of 118 sampled trips routed optimally with 2 private cells), but it is about
+half the size of the map itself.
+
+\subsection{Live traffic}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{fig_drives_bayarea.png}
+\caption{263 Bay Area drives of 4--25\,km with an 8$\times$ jam on the planned route.
+Travel time divided by an all-knowing driver's.}
+\label{fig:drives}
+\end{figure}
+
+Figure~\ref{fig:drives} shows 263 Bay Area drives. A client that checks traffic every
+30\,s has a median travel time 1.007$\times$ the all-knowing driver's (95\% CI 1.003 to
+1.016; mean 1.062), against a median of 1.187 (mean 1.225) for a client that knows only
+the traffic at departure. The checking client was faster in 85\% of drives and never
+slower, and saw each jam 30\,s after it appeared; 40\% of its traffic queries were real
+and the rest dummies. A client that holds the whole map and fetches only traffic
+privately reaches 1.000, because it never lacks a road. In the rush-hour model, with the
+whole map held, the public highway traffic file alone brings the mean from 1.253 (told
+nothing) to 1.076, and adding 2 private traffic cells per period brings it to 1.005
+(95\% CI 0.994 to 1.017), indistinguishable from knowing all traffic. That costs 7.6\,kB
+per period with two-server PIR, against 17.2\,kB to download all traffic compressed.
+
+\subsection{Cost, and the download baseline}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fig_amortize.png}
+\caption{Client bytes on the Bay Area map as drives accumulate (median drive: 25 minutes,
+51 periods), for sparse traffic (left) and traffic where every road changes every period
+(right). ``Download map + all traffic'' uses no PIR and reveals only the region.}
+\label{fig:amortize}
+\end{figure*}
+
+With SimplePIR for both databases, a client's first use downloads both hints and the
+backbone, 21.6\,MB (8.7\,s on a modeled LTE link of 20/5\,Mbit/s and 60\,ms). A trip
+start sends 131\,kB and receives 331\,kB (about 1.0\,s), and each 30\,s check sends
+33\,kB and receives 12\,kB (0.28\,s). Serving a million 30-minute drives would cost about
+\$8.50 of compute and \$92 of data transfer at list cloud prices.
+
+The baseline that matters is the one with no cryptography. Under the relaxed threat
+model, a client may reveal its region, so it can download the region's map and subscribe
+to the region's traffic. For the Bay Area that is 2.6\,MB compressed, eight times less
+than our setup. With 1,024 cells the public matrix $A$ is square, so the 19.7\,MB roads
+hint is in effect the 4.9\,MB roads database in another form.
+Figure~\ref{fig:amortize} compares designs over many drives. When traffic is sparse
+(1.1\% of segments slowed), refreshing the whole compressed traffic vector costs
+0.12\,MB per drive against 2.75\,MB for our protocol, so downloading wins outright. When
+every segment changes every period and nothing compresses, the refresh is 242\,kB per
+period, and every PIR design overtakes it within a few drives. The best design in both
+cases downloads the static roads and fetches only traffic privately: 2.6\,MB once and
+0.44\,MB per drive with two-server traffic. The roads hint, the largest cost of our
+protocol, pays off only when the map is about 16 times the size of our Bay Area extract.
+
+\subsection{Country scale}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+ & up front & per 30\,s \\
+\midrule
+download map / all traffic (gzip) & 296\,MB & 585\,kB \\
+SimplePIR (hints + highways) & 186\,MB & 586\,kB \\
+\quad + hint patches & & 1,734\,kB \\
+two-server PIR (highways only) & 30\,MB & 393\,kB \\
+\bottomrule
+\end{tabular}
+\caption{Contiguous United States, 131,072 cells, national rush hour (2.1\% of roads
+slowed). Per-period rows include the 125\,kB public highway traffic file and 8 private
+traffic queries.}
+\label{tab:usa}
+\end{table}
+
+To test the regime where PIR should pay off, we reran the main experiments on the
+DIMACS road graph of the contiguous United States~\cite{dimacs}: 23.9 million
+intersections and 29.2 million roads, 119 times the Bay Area, in 131,072 cells of about
+183 intersections each. The roads database is 810\,MB and the traffic database 52\,MB.
+Real SimplePIR queries take 0.6\,s on the roads database and 39\,ms on traffic (single
+thread; two-server: 79 and 20\,ms), and all 32 test queries decoded exactly, including
+after an incremental traffic update. Coverage improves with scale: at \K=16, 97.2\% of
+1--40\,km trips, 94.1\% of 50--300\,km trips, and 91.4\% of 1,000--4,000\,km trips are
+routed (99.4, 98.6, and 97.7\% with access lists), because the arterials carry the
+middle of every trip and a cross-country trip needs the same 16 cells as a commute.
+Table~\ref{tab:usa} shows the costs. Two-server PIR now needs a tenth of the map's
+download and two thirds of the traffic per period. SimplePIR's hint patches, which every
+client must receive, make it three times the plain download per period. In quiet traffic
+(0.3\% slowed) all traffic is 115\,kB per period and beats every PIR design.
+
+\subsection{What a fixed schedule still leaks}
+\label{sec:leak}
+
+The fixed schedule hides the query count but not the drive's length in periods. We
+simulated 200 commuters whose origin (home) the server knows, and counted the
+intersections still consistent with the observed drive length, assuming the server
+knows each day's traffic and that drivers take the fastest route, both favorable to the
+server. One drive in no traffic leaves a median 1.05\% of the Bay Area's intersections
+(2,117; 6.6 of 17.6 bits revealed), and 284 of 23.9 million on the national map. Repeated
+commutes compound: after 30 days with new traffic each day and exact drive lengths, one
+candidate remains; with lengths observed only to within 5\% and recurring traffic, 42
+remain. Padding every session to one of five fixed lengths keeps 21\% of the map after
+one trip but wears off, to 380--15,051 candidates after 30 days. Hiding duration fully
+would require querying on the schedule all day (about 128\,MB per day with SimplePIR) or
+a relay that unlinks periods.
+
+\subsection{Negative result: subgraph embeddings}
+\label{sec:embed}
+
+We benchmarked the proposal's embedding design~\cite{subgraph} on a Palo Alto graph with a
+trained 256-dimensional embedding. An embedding has a fixed size (2,048\,B at 64-bit
+precision) while a plain record grows with its subgraph, from 138\,B at 8 intersections
+to 1,247\,B at 70. Exact recovery holds up to about 23 intersections, falls to 50\% at 39,
+and fails entirely at 70, while our cells hold about 200; decoding one record takes
+0.1--1.5\,s. Where the graph comes back, the embedding is 5--15$\times$ larger than the
+plain record. Embeddings also provide no query privacy by themselves. We therefore use
+plain records.
+
+\section{Discussion and Limitations}
+
+\paragraph{When is PIR worth it?} Under the relaxed threat model at metro scale, private
+navigation needs no PIR: download the region's map and traffic. PIR is justified when the
+region itself must be hidden, making the database a state or a country (where two-server
+PIR wins); when the provider will not release its data, which requires symmetric PIR
+(SimplePIR's hint gives the data away; the two-server store could add canceling masks to
+its answers); or when traffic is too dense to broadcast, which is not the case at metro
+scale. The design our results point to downloads roads by region, fetches only traffic
+privately on the fixed schedule, and routes locally and exactly over the whole map.
+
+\paragraph{Where traffic comes from.} Live traffic is built from phones reporting their
+speeds, and our clients hide their locations. We prototyped private reports with a
+two-server distributed point function~\cite{fss}: a report is 768\,B at Bay Area size,
+against 3.87\,MB for dense secret sharing, and takes about 2.1\,s per report per server
+in unoptimized code. It has no validity proofs in the style of Prio~\cite{prio}: in a
+test, one malformed report moved a road's mean speed from 15 to 65.
+
+\paragraph{Other limitations.} Traffic is synthetic, roads have no turn costs, and
+nothing ran over a real network. The demo runs the server in the browser. Session length
+leaks, as measured above. Graph-aware cells cut by max-flow cut 52.8\% fewer roads
+between Bay Area cells and shrink the exact overlay by 35.5\%, but grow the largest
+record by 10.9\% and so the hint; we ship them as a demo option, not a default.
+
+\section{Conclusion}
+
+Separating static roads from volatile traffic makes private navigation with live traffic
+cheap to update: an incident is a hint patch, not a rebuild. A fixed query budget with a
+public backbone hides the route, routes most trips, and with scheduled traffic checks
+keeps drives close to an all-knowing driver. But it does not hide how long a drive lasts,
+and at metro scale simply downloading the map is cheaper than PIR. The case for PIR is at
+the scale of a country, where two-server PIR needs a tenth of the download, and the
+design we recommend there fetches only traffic privately.
+
+\paragraph{Availability.} Code, data scripts, results, and the demo are at
+\url{https://github.com/aliyaalsafa/CS350S}; the demo is hosted at
+\url{https://agniv.me/cs350s/demo/}.
+
+{\footnotesize
+\bibliographystyle{plain}
+\bibliography{refs}}
+
+\end{document}
