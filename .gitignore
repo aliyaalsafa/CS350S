@@ -1,3 +1,6 @@
 .venv/
 .cache/
 __pycache__/
+
+# Final writeup is kept out of the public repo
+report/
