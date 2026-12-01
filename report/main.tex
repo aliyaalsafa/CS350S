@@ -31,9 +31,9 @@ cells route 87.8\% of trips (98.4\% with a public access table), and checking tr
 every 30\,s keeps the median drive within 1\% of an all-knowing driver. Our evaluation
 also measures when PIR is worth its cost. For one metro area it is not: the whole map is
 2.6\,MB compressed against our 21.6\,MB setup. For the whole United States it is:
-two-server PIR needs 30\,MB up front against a 296\,MB map. Finally, we show that a fixed
-query schedule still leaks the length of a drive, which over a month of commutes can
-identify the destination. Code: \url{https://github.com/aliyaalsafa/CS350S}.
+two-server PIR needs 30\,MB up front against a 296\,MB map. Our prototype has
+limitations: traffic is synthetic, client and server have not run over a real network,
+and the server still sees when a drive starts and how long it lasts. Code: \url{https://github.com/aliyaalsafa/CS350S}.
 
 \section{Introduction}
 
