@@ -157,13 +157,6 @@ covered.
 \label{sec:design}
 
 \subsection{Cells and records}
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.42\columnwidth]{kd-cells.png}
-\caption{Balanced cells: each cut falls at the median intersection, so dense areas get
-small cells and every record holds about the same amount of road.}
-\label{fig:kd}
-\end{figure}
 The server partitions the road graph into $N$ cells by recursive median cuts (a
 balanced k-d split, Figure~\ref{fig:kd}), alternating axes, so every cell holds about
 the same number of intersections. Each cell yields two records. Its \emph{roads record} lists the cell's
@@ -175,6 +168,14 @@ records, so each database pads to its largest record. Balanced cells keep that p
 small: on the Bay Area map at 1,024 cells, the database is 1.19$\times$ its contents,
 against 4.83$\times$ for a uniform grid, whose densest downtown square sets every
 record's size. The partition is public.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.42\columnwidth]{kd-cells.png}
+\caption{Balanced cells: each cut falls at the median intersection, so dense areas get
+small cells and every record holds about the same amount of road.}
+\label{fig:kd}
+\end{figure}
 
 \paragraph{Public backbone.} All motorway, trunk, and primary roads form a public
 backbone that every client downloads whole, with a public file of their current
